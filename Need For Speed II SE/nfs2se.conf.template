@@ -36,6 +36,12 @@
 #LinearTextureFiltering:
 #	0 - Nearest texture filtering
 #	1 - Linear texture filtering (default)
+#Cockpit (painel da câmera interna):
+#	0 - Desligado: câmera de para-choque original do 3dfx, sem painel
+#	1 - Painel com volante, ponteiros e retrovisor na câmera de para-choque (padrão)
+#	    Em tela dividida não há painel (como no modo software)
+#CockpitHorizonShift:
+#	Pixels (de 480) que a cena 3D sobe para a estrada aparecer acima do painel (padrão: 76)
 #JoystickApplyDeadzone:
 #	Apply game default deadzone for joysticks
 #JoystickDisableAxesInMenu:
@@ -81,6 +87,8 @@ FixedRenderingSize=0
 WindowSize=640x480
 KeepAspectRatio=1
 LinearTextureFiltering=1
+Cockpit=1
+CockpitHorizonShift=76
 JoystickApplyDeadzone=0
 JoystickDisableAxesInMenu=0
 Joystick0Axes2=0,1,2,3,4,5:0,0,0,0,0,0

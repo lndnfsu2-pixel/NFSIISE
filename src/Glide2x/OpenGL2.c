@@ -612,6 +612,8 @@ static void createContext()
 		raise(SIGABRT);
 	}
 }
+static void cockpitDeleteTextures(void);
+
 static void destroyContext()
 {
 	uint32_t i;
@@ -619,6 +621,7 @@ static void destroyContext()
 	glUseProgram(0);
 
 	destroyFrameBuffer();
+	cockpitDeleteTextures();
 
 	for (i = 0; i < (TextureMem >> 2); ++i)
 	{
@@ -725,6 +728,31 @@ static inline void drawTriangles()
 	g_trianglesCount = 0;
 }
 
+// Viewport, scissor and matrix for a Glide clip window (game pixels, 640x480).
+static void setClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY)
+{
+	float ratio = g_framebufferHeight / 480.0f;
+
+	int32_t scaledMinX = minX * ratio;
+	int32_t scaledMinY = minY * ratio;
+	int32_t scaledMaxX = maxX * ratio + 0.5f;
+	int32_t scaledMaxY = maxY * ratio + 0.5f;
+
+	drawTriangles();
+
+	glViewport(scaledMinX, g_framebufferHeight - scaledMaxY, scaledMaxX - scaledMinX, scaledMaxY - scaledMinY);
+	glScissor (scaledMinX, g_framebufferHeight - scaledMaxY, scaledMaxX - scaledMinX, scaledMaxY - scaledMinY);
+
+	glLineWidth(2.0f * ratio);
+
+	matrixLoadIdentity();
+	matrixOrtho(scaledMinX, scaledMaxX, scaledMaxY, scaledMinY, Near, Far);
+	matrixScale2(ratio, ratio);
+	glUniformMatrix4fv(g_uMatrixLoc, 1, GL_FALSE, g_matrix);
+}
+
+#include "Cockpit.c"
+
 /**/
 
 REALIGN STDCALL void grAlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlendFnc_t rgb_df, GrAlphaBlendFnc_t alpha_sf, GrAlphaBlendFnc_t alpha_df)
@@ -762,26 +790,8 @@ REALIGN STDCALL void grAlphaTestReferenceValue(GrAlpha_t value)
 }
 REALIGN STDCALL void grClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY)
 {
-	float ratio = g_framebufferHeight / 480.0f;
-
-	int32_t scaledMinX = minX * ratio;
-	int32_t scaledMinY = minY * ratio;
-	int32_t scaledMaxX = maxX * ratio + 0.5f;
-	int32_t scaledMaxY = maxY * ratio + 0.5f;
-
-// 	fprintf(stderr, "grClipWindow: %d %d %d %d [%d]\n", minX, minY, maxX, maxY, g_trianglesCount);
-
-	drawTriangles();
-
-	glViewport(scaledMinX, g_framebufferHeight - scaledMaxY, scaledMaxX - scaledMinX, scaledMaxY - scaledMinY);
-	glScissor (scaledMinX, g_framebufferHeight - scaledMaxY, scaledMaxX - scaledMinX, scaledMaxY - scaledMinY);
-
-	glLineWidth(2.0f * ratio);
-
-	matrixLoadIdentity();
-	matrixOrtho(scaledMinX, scaledMaxX, scaledMaxY, scaledMinY, Near, Far);
-	matrixScale2(ratio, ratio);
-	glUniformMatrix4fv(g_uMatrixLoc, 1, GL_FALSE, g_matrix);
+	setClipWindow(minX, minY, maxX, maxY);
+	cockpitClipWindow(minX, minY, maxX, maxY);
 }
 REALIGN STDCALL void grBufferClear(GrColor_t color, GrAlpha_t alpha, uint16_t depth)
 {
@@ -816,6 +826,7 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 // 	fprintf(stderr, "grBufferSwap: [%d]\n", g_trianglesCount);
 
 	drawTriangles();
+	cockpitFrameEnd();
 
 	useGameProgram(false);
 
@@ -868,7 +879,7 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 	{
 		createFrameBuffer();
 		useGameProgram(true);
-		grClipWindow(0, 0, 640, 480);
+		setClipWindow(0, 0, 640, 480);
 		windowResized = false;
 	}
 	else
@@ -915,6 +926,7 @@ REALIGN STDCALL void grDitherMode(GrDitherMode_t mode)
 REALIGN STDCALL void grDrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c)
 {
 // 	fprintf(stderr, "grDrawTriangle\n");
+	const float shiftY = cockpitTriangle();
 	const GrVertex *grVertices[3] = {a, b, c};
 	uint32_t i;
 	for (i = 0; i < 3; ++i)
@@ -933,7 +945,7 @@ REALIGN STDCALL void grDrawTriangle(const GrVertex *a, const GrVertex *b, const 
 		g_textureCoord[g_trianglesCount].vertex[i].q = grVertex->oow;
 
 		g_vertices[g_trianglesCount].vertex[i].x = grVertex->x - VertexSnap;
-		g_vertices[g_trianglesCount].vertex[i].y = grVertex->y - VertexSnap;
+		g_vertices[g_trianglesCount].vertex[i].y = grVertex->y - VertexSnap + shiftY;
 		g_vertices[g_trianglesCount].vertex[i].z = grVertex->oow;
 	}
 	if (++g_trianglesCount >= MaxTriangles)
@@ -1064,7 +1076,7 @@ REALIGN STDCALL BOOL grSstWinOpen(uint32_t hWnd, GrScreenResolution_t screen_res
 
 	handleDpr();
 
-	grClipWindow(0, 0, 640, 480);
+	setClipWindow(0, 0, 640, 480);
 
 	return true;
 }

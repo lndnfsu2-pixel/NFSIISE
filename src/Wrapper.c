@@ -255,6 +255,8 @@ int32_t initialWinWidth = 640, initialWinHeight = 480, winWidth, winHeight, vSyn
 BOOL joystickApplyDeadzone = false, joystickDisableAxesInMenu = false;
 int32_t joystickEscButton[2] = {-1, -1}, joystickResetButton[2] = {-1, -1}, joystickDPadButtons[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 BOOL linearSoundInterpolation = false, keepAspectRatio = true, linearFiltering = true;
+BOOL cockpitEnabled = true; // in-car dashboard in the bumper camera (Glide2x/Cockpit.c)
+int32_t cockpitHorizonShift = 76; // main 3D scene moved up by this (of 480 px) under the dashboard
 uint32_t fullScreenFlag = SDL_WINDOW_FULLSCREEN_DESKTOP, broadcast = 0xFFFFFFFF;
 uint16_t PORT1 = 1030, PORT2 = 1029;
 #ifndef OPENGL1X
@@ -474,6 +476,14 @@ void WrapperInit(void)
 				sscanf(line + 16, "%d", &keepAspectRatio);
 			else if (!strncasecmp("LinearTextureFiltering=", line, 23))
 				sscanf(line + 23, "%d", &linearFiltering);
+			else if (!strncasecmp("Cockpit=", line, 8))
+				cockpitEnabled = !!atoi(line + 8);
+			else if (!strncasecmp("CockpitHorizonShift=", line, 20))
+			{
+				cockpitHorizonShift = atoi(line + 20);
+				if (cockpitHorizonShift < 0 || cockpitHorizonShift > 240)
+					cockpitHorizonShift = 76;
+			}
 			else if (!strncasecmp("JoystickApplyDeadzone=", line, 22))
 				joystickApplyDeadzone = !!atoi(line + 22);
 			else if (!strncasecmp("JoystickDisableAxesInMenu=", line, 26))
