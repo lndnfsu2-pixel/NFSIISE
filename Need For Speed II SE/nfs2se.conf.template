@@ -33,6 +33,11 @@
 #KeepAspectRatio:
 #	0 - Fills the entire window
 #	1 - Keeps the original 4:3 aspect ratio (default)
+#AspectRatio (proporção da imagem, widescreen "Hor+"):
+#	L:A da tela, por exemplo 16:9, 16:10, 21:9 ou 32:9 (também aceita 1.78). A cena 3D mostra mais dos lados,
+#	sem distorcer; painel, HUD e menus ficam esticados. Se a janela/monitor tiver outra proporção, aparecem
+#	barras pretas (ex.: 21:9 num monitor 16:9 = barras em cima e embaixo). Com um valor aqui, KeepAspectRatio
+#	é ignorado. 4:3 ou vazio = como o jogo original (padrão)
 #LinearTextureFiltering:
 #	0 - Nearest texture filtering
 #	1 - Linear texture filtering (default)
@@ -86,6 +91,7 @@ MSAA=0
 FixedRenderingSize=0
 WindowSize=640x480
 KeepAspectRatio=1
+AspectRatio=4:3
 LinearTextureFiltering=1
 Cockpit=1
 CockpitHorizonShift=76

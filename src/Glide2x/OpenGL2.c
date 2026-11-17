@@ -264,6 +264,8 @@ static uint32_t g_framebuffer;
 static uint32_t g_framebufferTexture;
 static uint32_t g_framebufferDepth;
 static int32_t  g_framebufferHeight;
+static int32_t  g_framebufferWidth;
+extern float aspectRatio; // AspectRatio=W:H (Wrapper.c), 0 = original
 
 /* GLSL config */
 static BOOL g_textureEnabled;
@@ -422,15 +424,24 @@ static void destroyFrameBuffer()
 		g_framebuffer = 0;
 	}
 	g_framebufferHeight = 0;
+	g_framebufferWidth = 0;
 }
 static void createFrameBuffer()
 {
 	int32_t shorterEdge = fixedFramebufferSize ? SDL_min(initialWinWidth, initialWinHeight) : SDL_min(winWidth, winHeight);
-	if (g_framebufferHeight == shorterEdge)
-		return;
-
 	int32_t w = shorterEdge * 4 / 3;
 	int32_t h = shorterEdge;
+	if (aspectRatio > 0.0f)
+	{
+		// AspectRatio: the 640x480 game frame is rendered at the displayed aspect (Hor+, see Wrapper.c),
+		// so the framebuffer is as large as the visible picture inside the window.
+		int32_t ww = fixedFramebufferSize ? initialWinWidth : winWidth;
+		int32_t wh = fixedFramebufferSize ? initialWinHeight : winHeight;
+		h = SDL_min(wh, (int32_t)(ww / aspectRatio + 0.5f));
+		w = (int32_t)(h * aspectRatio + 0.5f);
+	}
+	if (g_framebufferHeight == h && g_framebufferWidth == w)
+		return;
 
 	destroyFrameBuffer();
 
@@ -466,7 +477,8 @@ static void createFrameBuffer()
 		raise(SIGABRT);
 	}
 
-	g_framebufferHeight = shorterEdge;
+	g_framebufferHeight = h;
+	g_framebufferWidth = w;
 }
 
 static void useGameProgram(BOOL gameProgram)
@@ -732,10 +744,11 @@ static inline void drawTriangles()
 static void setClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY)
 {
 	float ratio = g_framebufferHeight / 480.0f;
+	float ratioX = aspectRatio > 0.0f ? g_framebufferWidth / 640.0f : ratio; // AspectRatio: wider pixels
 
-	int32_t scaledMinX = minX * ratio;
+	int32_t scaledMinX = minX * ratioX;
 	int32_t scaledMinY = minY * ratio;
-	int32_t scaledMaxX = maxX * ratio + 0.5f;
+	int32_t scaledMaxX = maxX * ratioX + 0.5f;
 	int32_t scaledMaxY = maxY * ratio + 0.5f;
 
 	drawTriangles();
@@ -747,7 +760,7 @@ static void setClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t 
 
 	matrixLoadIdentity();
 	matrixOrtho(scaledMinX, scaledMaxX, scaledMaxY, scaledMinY, Near, Far);
-	matrixScale2(ratio, ratio);
+	matrixScale2(ratioX, ratio);
 	glUniformMatrix4fv(g_uMatrixLoc, 1, GL_FALSE, g_matrix);
 }
 
@@ -841,7 +854,17 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 	float widthRatio  = winWidth  / 640.0f;
 	float heightRatio = winHeight / 480.0f;
 
-	if (keepAspectRatio)
+	if (aspectRatio > 0.0f)
+	{
+		// AspectRatio: picture of the chosen aspect, centered, black bars where the window differs
+		visibleWidth  = SDL_min(winWidth, (int32_t)(winHeight * aspectRatio + 0.5f));
+		visibleHeight = SDL_min(winHeight, (int32_t)(visibleWidth / aspectRatio + 0.5f));
+		widthRatio  = visibleWidth  / 640.0f;
+		heightRatio = visibleHeight / 480.0f;
+		xOffset = (winWidth  - visibleWidth)  / 2;
+		yOffset = (winHeight - visibleHeight) / 2;
+	}
+	else if (keepAspectRatio)
 	{
 		if (widthRatio > heightRatio)
 			widthRatio = heightRatio;

@@ -24,7 +24,8 @@ static inline void handleDpr()
 }
 static inline BOOL clearUnusedArea(int32_t xOffset, int32_t yOffset, int32_t visibleWidth, int32_t visibleHeight)
 {
-	if (keepAspectRatio && (xOffset > 0 || yOffset > 0))
+	extern float aspectRatio;
+	if ((keepAspectRatio || aspectRatio > 0.0f) && (xOffset > 0 || yOffset > 0))
 	{
 		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 		if (xOffset > 0)

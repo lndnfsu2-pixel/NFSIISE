@@ -257,6 +257,11 @@ int32_t joystickEscButton[2] = {-1, -1}, joystickResetButton[2] = {-1, -1}, joys
 BOOL linearSoundInterpolation = false, keepAspectRatio = true, linearFiltering = true;
 BOOL cockpitEnabled = true; // in-car dashboard in the bumper camera (Glide2x/Cockpit.c)
 int32_t cockpitHorizonShift = 76; // main 3D scene moved up by this (of 480 px) under the dashboard
+// AspectRatio=W:H (Hor+). aspectRatio = displayed aspect of the 640x480 frame (0 = original 4:3 behaviour).
+// The asm multiplies the horizontal 3D focal (and the side culling tests) by aspectScaleX = (4/3) / aspectRatio,
+// so the stretched picture keeps correct proportions and shows more at the sides.
+float aspectRatio = 0.0f, aspectScaleX = 1.0f;
+int32_t aspectScaleXFixed = 0x10000;
 uint32_t fullScreenFlag = SDL_WINDOW_FULLSCREEN_DESKTOP, broadcast = 0xFFFFFFFF;
 uint16_t PORT1 = 1030, PORT2 = 1029;
 #ifndef OPENGL1X
@@ -474,6 +479,17 @@ void WrapperInit(void)
 				sscanf(line + 11, "%dx%d", &initialWinWidth, &initialWinHeight);
 			else if (!strncasecmp("KeepAspectRatio=", line, 16))
 				sscanf(line + 16, "%d", &keepAspectRatio);
+			else if (!strncasecmp("AspectRatio=", line, 12))
+			{
+				float w = 0.0f, h = 0.0f;
+				int n = sscanf(line + 12, "%f%*[:/x]%f", &w, &h);
+				float a = (n == 2 && h > 0.0f) ? w / h : (n == 1 ? w : 0.0f);
+				if (a < 1.0f || a > 5.0f || (a > 1.3323f && a < 1.3343f))
+					a = 0.0f; // empty, invalid or 4:3 -> original
+				aspectRatio = a;
+				aspectScaleX = a > 0.0f ? (4.0f / 3.0f) / a : 1.0f;
+				aspectScaleXFixed = (int32_t)(aspectScaleX * 65536.0f + 0.5f);
+			}
 			else if (!strncasecmp("LinearTextureFiltering=", line, 23))
 				sscanf(line + 23, "%d", &linearFiltering);
 			else if (!strncasecmp("Cockpit=", line, 8))
