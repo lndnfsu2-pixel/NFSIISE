@@ -262,21 +262,32 @@ int32_t cockpitHorizonShift = 76; // main 3D scene moved up by this (of 480 px) 
 // so the stretched picture keeps correct proportions and shows more at the sides.
 float aspectRatio = 0.0f, aspectScaleX = 1.0f;
 int32_t aspectScaleXFixed = 0x10000;
-// HighDetail=1 (default): car high model up to 200 m (150 m split), track 1000 m, 8000 polygons per frame.
-// HighDetail=0: the original 3dfx values. Read by the asm (16.16 metres); split screen views use the
-// single player values in both cases (zaps' split screen view distance fix).
+// DetailLevel=0..3: draw distance and car LOD (0 low, 1 medium = original 3dfx values, 2 high, 3 maximum,
+// default 3); the older HighDetail=0|1 is read as 1|3. Read by the asm (16.16 metres). Split screen views
+// use the one player values at every level (zaps' split screen view distance fix). The same table is in
+// NFSIISEN-GL src/detail.c (NFS2SEN/NFS2SEN-GL) and nfs-recompiled glidedash/lod.c (NFS2SEA): keep them equal.
 int32_t lodTrackFarClip = 1000 << 16, lodTrackRadius = 1000 << 16, lodTrackHigh = 1000 << 16, lodTrackMedium = 1000 << 16;
 int32_t lodTrackPolygons = 8000, lodCarHigh = 200 << 16, lodCarHighSplit = 150 << 16;
-static void setHighDetail(BOOL on)
+static void setDetailLevel(int level)
 {
-	lodTrackFarClip  = (on ? 1000 : 500) << 16;
-	lodTrackRadius   = (on ? 1000 : 500) << 16;
-	lodTrackHigh     = (on ? 1000 : 110) << 16;
-	lodTrackMedium   = (on ? 1000 : 150) << 16;
-	lodTrackPolygons = on ? 8000 : 2000;
-	lodCarHigh       = on ? 200 << 16 : 25 << 16;
-	lodCarHighSplit  = on ? 150 << 16 : 0x12C000; // 18.75 m
+	static const int32_t t[4][7] = {
+		/* far, radius, high, medium (m), polygons, car, car split (16.16) */
+		{  350,  350,   60,   90, 1200, 10 << 16, 0x78000  }, /* 7.5 m */
+		{  500,  500,  110,  150, 2000, 25 << 16, 0x12C000 }, /* 18.75 m */
+		{  750,  750,  300,  450, 4000, 60 << 16, 45 << 16 },
+		{ 1000, 1000, 1000, 1000, 8000, 200 << 16, 150 << 16 },
+	};
+	if (level < 0 || level > 3)
+		level = 3;
+	lodTrackFarClip  = t[level][0] << 16;
+	lodTrackRadius   = t[level][1] << 16;
+	lodTrackHigh     = t[level][2] << 16;
+	lodTrackMedium   = t[level][3] << 16;
+	lodTrackPolygons = t[level][4];
+	lodCarHigh       = t[level][5];
+	lodCarHighSplit  = t[level][6];
 }
+static BOOL detailLevelSet;
 uint32_t fullScreenFlag = SDL_WINDOW_FULLSCREEN_DESKTOP, broadcast = 0xFFFFFFFF;
 uint16_t PORT1 = 1030, PORT2 = 1029;
 #ifndef OPENGL1X
@@ -509,8 +520,13 @@ void WrapperInit(void)
 				sscanf(line + 23, "%d", &linearFiltering);
 			else if (!strncasecmp("Cockpit=", line, 8))
 				cockpitEnabled = !!atoi(line + 8);
-			else if (!strncasecmp("HighDetail=", line, 11))
-				setHighDetail(!!atoi(line + 11));
+			else if (!strncasecmp("DetailLevel=", line, 12))
+			{
+				setDetailLevel(atoi(line + 12));
+				detailLevelSet = true;
+			}
+			else if (!strncasecmp("HighDetail=", line, 11) && !detailLevelSet)
+				setDetailLevel(atoi(line + 11) ? 3 : 1);
 			else if (!strncasecmp("CockpitHorizonShift=", line, 20))
 			{
 				cockpitHorizonShift = atoi(line + 20);
