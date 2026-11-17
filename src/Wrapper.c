@@ -262,6 +262,21 @@ int32_t cockpitHorizonShift = 76; // main 3D scene moved up by this (of 480 px) 
 // so the stretched picture keeps correct proportions and shows more at the sides.
 float aspectRatio = 0.0f, aspectScaleX = 1.0f;
 int32_t aspectScaleXFixed = 0x10000;
+// HighDetail=1 (default): car high model up to 200 m (150 m split), track 1000 m, 8000 polygons per frame.
+// HighDetail=0: the original 3dfx values. Read by the asm (16.16 metres); split screen views use the
+// single player values in both cases (zaps' split screen view distance fix).
+int32_t lodTrackFarClip = 1000 << 16, lodTrackRadius = 1000 << 16, lodTrackHigh = 1000 << 16, lodTrackMedium = 1000 << 16;
+int32_t lodTrackPolygons = 8000, lodCarHigh = 200 << 16, lodCarHighSplit = 150 << 16;
+static void setHighDetail(BOOL on)
+{
+	lodTrackFarClip  = (on ? 1000 : 500) << 16;
+	lodTrackRadius   = (on ? 1000 : 500) << 16;
+	lodTrackHigh     = (on ? 1000 : 110) << 16;
+	lodTrackMedium   = (on ? 1000 : 150) << 16;
+	lodTrackPolygons = on ? 8000 : 2000;
+	lodCarHigh       = on ? 200 << 16 : 25 << 16;
+	lodCarHighSplit  = on ? 150 << 16 : 0x12C000; // 18.75 m
+}
 uint32_t fullScreenFlag = SDL_WINDOW_FULLSCREEN_DESKTOP, broadcast = 0xFFFFFFFF;
 uint16_t PORT1 = 1030, PORT2 = 1029;
 #ifndef OPENGL1X
@@ -494,6 +509,8 @@ void WrapperInit(void)
 				sscanf(line + 23, "%d", &linearFiltering);
 			else if (!strncasecmp("Cockpit=", line, 8))
 				cockpitEnabled = !!atoi(line + 8);
+			else if (!strncasecmp("HighDetail=", line, 11))
+				setHighDetail(!!atoi(line + 11));
 			else if (!strncasecmp("CockpitHorizonShift=", line, 20))
 			{
 				cockpitHorizonShift = atoi(line + 20);

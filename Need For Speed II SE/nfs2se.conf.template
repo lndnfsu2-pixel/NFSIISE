@@ -47,6 +47,9 @@
 #	    Em tela dividida não há painel (como no modo software)
 #CockpitHorizonShift:
 #	Pixels (de 480) que a cena 3D sobe para a estrada aparecer acima do painel (padrão: 76)
+#HighDetail (nível de detalhe):
+#	0 - Original do 3dfx: carro detalhado até 25 m, pista até 500 m (detalhe alto até 110 m), 2000 polígonos
+#	1 - Carro detalhado até 200 m (150 m em tela dividida), pista 1000 m toda em detalhe alto, 8000 polígonos (padrão)
 #JoystickApplyDeadzone:
 #	Apply game default deadzone for joysticks
 #JoystickDisableAxesInMenu:
@@ -95,6 +98,7 @@ AspectRatio=4:3
 LinearTextureFiltering=1
 Cockpit=1
 CockpitHorizonShift=76
+HighDetail=1
 JoystickApplyDeadzone=0
 JoystickDisableAxesInMenu=0
 Joystick0Axes2=0,1,2,3,4,5:0,0,0,0,0,0
