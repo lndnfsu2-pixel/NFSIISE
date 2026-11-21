@@ -891,6 +891,11 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 
 	SDL_GL_SwapWindow(sdlWin);
 
+	{
+		extern void cheatsFrameNfs2se(void);
+		cheatsFrameNfs2se();   // cheats.txt while the main menu runs (src/Cheats.c)
+	}
+
 	if (needRecreateGl)
 	{
 		recreateContext();
