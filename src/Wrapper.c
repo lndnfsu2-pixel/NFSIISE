@@ -257,6 +257,7 @@ int32_t joystickEscButton[2] = {-1, -1}, joystickResetButton[2] = {-1, -1}, joys
 BOOL linearSoundInterpolation = false, keepAspectRatio = true, linearFiltering = true;
 BOOL cockpitEnabled = true; // in-car dashboard in the bumper camera (Glide2x/Cockpit.c)
 int32_t cockpitHorizonShift = 76; // main 3D scene moved up by this (of 480 px) under the dashboard
+int32_t brakeGlow = 2; // BrakeGlow: 0 off, 1 lit lamp texels, 2 also a halo (Glide2x/BrakeGlow.c)
 // AspectRatio=W:H (Hor+). aspectRatio = displayed aspect of the 640x480 frame (0 = original 4:3 behaviour).
 // The asm multiplies the horizontal 3D focal (and the side culling tests) by aspectScaleX = (4/3) / aspectRatio,
 // so the stretched picture keeps correct proportions and shows more at the sides.
@@ -518,6 +519,12 @@ void WrapperInit(void)
 			}
 			else if (!strncasecmp("LinearTextureFiltering=", line, 23))
 				sscanf(line + 23, "%d", &linearFiltering);
+			else if (!strncasecmp("BrakeGlow=", line, 10))
+			{
+				brakeGlow = atoi(line + 10);
+				if (brakeGlow < 0 || brakeGlow > 2)
+					brakeGlow = 2;
+			}
 			else if (!strncasecmp("Cockpit=", line, 8))
 				cockpitEnabled = !!atoi(line + 8);
 			else if (!strncasecmp("DetailLevel=", line, 12))

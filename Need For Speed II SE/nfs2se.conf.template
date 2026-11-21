@@ -47,6 +47,10 @@
 #	    Em tela dividida não há painel (como no modo software)
 #CockpitHorizonShift:
 #	Pixels (de 480) que a cena 3D sobe para a estrada aparecer acima do painel (padrão: 76)
+#BrakeGlow (luz de freio):
+#	0 - Original: só troca a textura da lanterna
+#	1 - As áreas acesas da lanterna brilham (sem sombra, menos neblina)
+#	2 - Igual ao 1 e um halo vermelho em volta (padrão)
 #DetailLevel (distância de desenho e detalhe; mesmos níveis nas 4 versões):
 #	0 - Baixo: carro detalhado até 10 m, pista 350 m (detalhe alto até 60 m), 1200 polígonos
 #	1 - Médio (original do jogo 3dfx): carro 25 m, pista 500 m (alto até 110 m), 2000 polígonos
@@ -101,6 +105,7 @@ AspectRatio=4:3
 LinearTextureFiltering=1
 Cockpit=1
 CockpitHorizonShift=76
+BrakeGlow=2
 DetailLevel=3
 JoystickApplyDeadzone=0
 JoystickDisableAxesInMenu=0

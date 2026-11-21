@@ -129,6 +129,7 @@ const char g_fShaderSrc[] =
 	"uniform float uTextureEnabled;"
 	"uniform float uFogEnabled;"
 	"uniform vec3 uFogColor;"
+	"uniform float uBrakeGlow;" // 1 = lit brake light texture (BrakeGlow.c)
 
 	"void main()"
 	"{"
@@ -138,7 +139,13 @@ const char g_fShaderSrc[] =
 		"if (ret.a <= 16.0 / 255.0)"
 			"discard;"
 
-		"ret.rgb = mix(uFogColor, ret.rgb, 1.0 - (1.0 - vFog) * uFogEnabled);"
+		// Lamp texels of a lit brake light are marked with alpha 254 (BrakeGlow.c, bgConverted: only
+		// what lights up between the lights-off and lights-on images): half of the texture colour
+		// itself instead of the vertex shading, a bit less fog
+		"float lamp = uBrakeGlow * clamp((1.0 - texture.a) * 255.0, 0.0, 1.0) * step(0.98, texture.a);"
+		"ret.rgb = mix(ret.rgb, texture.rgb * 0.95, 0.5 * lamp);"
+
+		"ret.rgb = mix(uFogColor, ret.rgb, 1.0 - (1.0 - vFog) * uFogEnabled * (1.0 - 0.3 * lamp));"
 
 		"gl_FragColor = ret;"
 	"}"
@@ -253,7 +260,7 @@ extern SDL_Window *sdlWin;
 
 /* GLSL game */
 static GLuint g_vShader, g_fShader, g_shaderProgram;
-static GLint g_aPositionLoc, g_aTexCoordLoc, g_aColorLoc, g_aFogLoc, g_uMatrixLoc, g_uTextureEnabledLoc, g_uFogEnabledLoc, g_uFogColorLoc;
+static GLint g_aPositionLoc, g_aTexCoordLoc, g_aColorLoc, g_aFogLoc, g_uMatrixLoc, g_uTextureEnabledLoc, g_uFogEnabledLoc, g_uFogColorLoc, g_uBrakeGlowLoc;
 
 /* GLSL display */
 static GLuint g_vShaderDisp, g_fShaderDisp, g_shaderProgramDisp;
@@ -358,6 +365,7 @@ static inline BOOL loadShaders()
 		g_uTextureEnabledLoc = glGetUniformLocation(g_shaderProgram, "uTextureEnabled");
 		g_uFogEnabledLoc = glGetUniformLocation(g_shaderProgram, "uFogEnabled");
 		g_uFogColorLoc = glGetUniformLocation(g_shaderProgram, "uFogColor");
+		g_uBrakeGlowLoc = glGetUniformLocation(g_shaderProgram, "uBrakeGlow");
 
 		glUseProgram(g_shaderProgram);
 		glUniform1i(glGetUniformLocation(g_shaderProgram, "uTextureSampler"), 0);
@@ -625,6 +633,8 @@ static void createContext()
 	}
 }
 static void cockpitDeleteTextures(void);
+static void bgDeleteTextures(void);
+static BOOL g_bgActive;
 
 static void destroyContext()
 {
@@ -634,6 +644,7 @@ static void destroyContext()
 
 	destroyFrameBuffer();
 	cockpitDeleteTextures();
+	bgDeleteTextures();
 
 	for (i = 0; i < (TextureMem >> 2); ++i)
 	{
@@ -723,6 +734,7 @@ static void recreateContext()
 		glUniform1f(g_uTextureEnabledLoc, g_textureEnabled);
 		glUniform1f(g_uFogEnabledLoc, g_fogEnabled);
 		glUniform3f(g_uFogColorLoc, g_fogColor[0], g_fogColor[1], g_fogColor[2]);
+		glUniform1f(g_uBrakeGlowLoc, g_bgActive ? 1.0f : 0.0f);
 		glUseProgram(0);
 
 		glUseProgram(g_shaderProgramDisp);
@@ -765,6 +777,7 @@ static void setClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t 
 }
 
 #include "Cockpit.c"
+#include "BrakeGlow.c"
 
 /**/
 
@@ -803,6 +816,8 @@ REALIGN STDCALL void grAlphaTestReferenceValue(GrAlpha_t value)
 }
 REALIGN STDCALL void grClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint32_t maxY)
 {
+	if (brakeGlow >= 2)
+		bgDrawHalos();
 	setClipWindow(minX, minY, maxX, maxY);
 	cockpitClipWindow(minX, minY, maxX, maxY);
 }
@@ -838,6 +853,8 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 {
 // 	fprintf(stderr, "grBufferSwap: [%d]\n", g_trianglesCount);
 
+	if (brakeGlow >= 2)
+		bgDrawHalos();
 	drawTriangles();
 	cockpitFrameEnd();
 
@@ -956,6 +973,7 @@ REALIGN STDCALL void grDrawTriangle(const GrVertex *a, const GrVertex *b, const 
 // 	fprintf(stderr, "grDrawTriangle\n");
 	const float shiftY = cockpitTriangle();
 	const GrVertex *grVertices[3] = {a, b, c};
+	bgTriangle(grVertices, shiftY);
 	uint32_t i;
 	for (i = 0; i < 3; ++i)
 	{
@@ -1174,6 +1192,7 @@ REALIGN STDCALL void grTexDownloadMipMap(GrChipID_t tmu, uint32_t startAddress, 
 	}
 
 	uploadTexture(ti);
+	bgDownload(startAddress, ti);
 
 //	fprintf(stderr, "grTexDownloadMipMap: 0x%.8X %d %u %u\n", startAddress, ti->fmt, ti->size, ti->id);
 }
@@ -1216,7 +1235,9 @@ REALIGN STDCALL void grTexSource(GrChipID_t tmu, uint32_t startAddress, uint32_t
 			uint32_t value = g_palette[data[i]];
 			g_tmpTexture[i] = ((value >> 16) & 0x000000FF) | ((value << 16) & 0x00FF0000) | (value & 0xFF00FF00);
 		}
+		bgConverted(startAddress, g_tmpTexture, size); // marks brake lamp texels (alpha 254)
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_tmpTexture);
 		ti->palette = g_palette;
 	}
+	bgTexSource(startAddress, ti->id);
 }
