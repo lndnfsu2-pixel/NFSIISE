@@ -12,6 +12,7 @@ extern uint8_t byte_512DA9, byte_512DAA, byte_512DBC, byte_512DBD, byte_512DBE;
 extern uint8_t byte_4D1FE8, byte_4D1FE9;
 extern uint32_t dword_4D209C, dword_4E5914;
 extern uint32_t dword_4E5508, dword_4E5514, dword_4E550C, dword_4E5500, dword_4E5504, dword_4E54F8, dword_4E54FC;
+extern uint8_t byte_4D5404;
 
 void cheatsFrameNfs2se(void)
 {
@@ -31,7 +32,8 @@ void cheatsFrameNfs2se(void)
 		a.flags[CHEAT_FLAG_PIONEER] = &dword_4E5508;
 		a.flags[CHEAT_FLAG_SLIP] = &dword_4E5514;
 		a.flags[CHEAT_FLAG_MAD] = &dword_4E550C;
-		a.flags[CHEAT_FLAG_RAIN] = NULL;           // matched but does nothing in the 3dfx code
+		a.flags[CHEAT_FLAG_RAIN] = NULL;           // the game's flag does nothing in the 3dfx code;
+		a.weather = &byte_4D5404;                  // RAIN uses the per-track weather table instead
 		a.flags[CHEAT_FLAG_CHASE] = &dword_4E5500;
 		a.flags[CHEAT_FLAG_KCJONES] = &dword_4E5504;
 		a.flags[CHEAT_FLAG_RUSHHOUR] = &dword_4E54F8;
