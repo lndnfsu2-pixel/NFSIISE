@@ -8,17 +8,28 @@
 // without a dash. The software executable's dashboards are in
 // gamedata\dashhud\pc\dshNN.qfs (RefPack-compressed FSH/SHPI):
 //   'dash'  640x480 8-bit image, index 0xFF transparent (windscreen)
-//   'mirr'  rear-view mirror frame, positioned by its header (x at +12, y at +14)
+//   'mirr'  rear-view mirror frame (not drawn: the game's own 3D mirror is kept bare)
 //   'NNcw'/'NNcc' steering wheel rotated NN degrees clockwise / counter-clockwise
 //   '!pal'  256 BGRA colours (code 0x2A)
 //   'bit1'/'bit2' needle hub caps (tach / speedo)
 //   'dash' attachment of type 0x7C: needle geometry (int32 pairs, count 29 at +4, data at +8):
 //           tach pivot + 11 points (0..10000 rpm), speedo pivot + 16 points (0..450 km/h)
+// Digital dashboard (dsh04, Ford Indigo; NFS2SEN.EXE load 0x4657A0, draw 0x4644B0):
+//   'dig0'..'dig9', 'digN', 'digR' 10x14 characters, 'digC' 4x4 degree sign, 'tach' 1x1 bar colour;
+//   the 0x7C attachment has 6 points: rpm bar top-left / bottom-right, then the right edges (top y)
+//   of the strings "%d\xB0" (62, coolant temperature, constant), "%d" (speed) and "%c" (gear,
+//   "RN123456"[gear]); strings are right-aligned, one character width apart (NFS2SEN 0x464770).
+// Car colour (NFS2SEN 0x465B1A -> 0x446A90 = NFS2SE.asm sub_458430): in dsh05 (Mustang) and in
+// dsh07hd.fsh (Lotus GT1 hood humps 'ext0'/'ext1', drawn after 'dash') the palette entries with
+// R < 0x56, G >= 0x80, B < 0x56 are recoloured with the player's car colour.
 //
 // Frame layout of a race frame (bumper view):
 //   clear, sky, 3D scene; grClipWindow(486,40,636,110) + clear: rear-view mirror;
 //   grClipWindow(0,0,640,480): HUD; grBufferSwap.
-// The dashboard is drawn at that mid-frame full-screen clip, so the HUD stays on top.
+// The dashboard is drawn at the mirror's clip window (so the mirror covers it), else at the
+// mid-frame full-screen clip; the HUD stays on top either way.
+// F355 (dsh02) gear indicator: sprites 'r   ', 'n   ', '1   '..'6   ' at their header position,
+// the one for the current gear is drawn (NFS2SEN load 0x465A0F, redraw 0x4655BF).
 // In the in-car view the main 3D scene (not the mirror, not the HUD) is moved up by
 // CockpitHorizonShift pixels (of 480) so the road shows above the dashboard.
 //
@@ -31,6 +42,9 @@
 //   dword_51205C player car model with a dashboard (0..11), else -1     [SEA 0x50FE2C]
 //   dword_51222C mirrored track (steering frames swapped)               [SEA 0x50FFFC]
 //   dword_512208 game mode, 1 = split screen                            [SEA 0x50FFD8]
+//   dword_512004 speed unit factor 16.16 (0x23CA5 mph, 0x39999 km/h)    [SEN 0x4DF364]
+//   dword_51220C player index; dword_512270 player records (stride 0x40,
+//                +0 car model, +0xC colour index)                       [SEN 0x4DF52C, 0x4DF590]
 
 #ifdef NFS_CPP
 	extern uint8_t *dword_4D5C74, *byte_4D5C7C;
@@ -39,6 +53,7 @@
 #else
 	extern uint8_t dword_4D5C74, byte_4D5C7C;
 	extern int32_t dword_5128C8, dword_540F28, dword_51205C, dword_51222C, dword_512208;
+	extern int32_t dword_512004, dword_51220C, dword_512270;
 	#define GAME_VAR(name) (&name)
 #endif
 
@@ -53,8 +68,13 @@ enum
 	CAR_SPEED      = 0x2B8, // 16.16 m/s
 	CAR_STEER      = 0x2E4, // signed
 	CAR_OVERRIDE_B = 0x2E8, // != 0: camera override
+	CAR_GEAR       = 0x2DA, // byte: 0 = R, 1 = N, 2.. = 1st..
+	CAR_SPECS      = 0x2EC, // pointer; +0xF0 = rpm limit of the tachometer
 	CAR_RPM        = 0x2F0,
 };
+
+enum { COCKPIT_DIGITS = 13 }; // dig0..dig9, digN, digR, digC
+enum { COCKPIT_GEARS = 8 };   // F355: R, N, 1..6
 
 // Needle colours per dashboard model: needle RGB, needle edge RGB. Not present in NFS2SE.asm
 // (unreferenced data of the 3dfx exe, NFS2SEA.EXE 0x4D75DC / NFS2SEN.EXE 0x4C6C50).
@@ -77,28 +97,38 @@ typedef struct
 	int32_t x, y, w, h;
 } CockpitSprite;
 
+typedef struct
+{
+	uint8_t *file;          // decompressed FSH, NULL = none
+	uint32_t fileSize;
+	uint32_t base[256];     // palette of the file, 0x00RRGGBB
+	uint32_t palette[256];  // with the car colour applied
+} CockpitFsh;
+
 static struct
 {
-	int32_t loadedDash;   // dsh index whose file is in 'file', -1 = none
+	int32_t loadedDash;   // dsh index whose file is in 'fsh', -1 = none
 	int32_t failedDash;   // dsh index that could not be loaded (not retried), -1 = none
-	uint8_t *file;        // decompressed FSH
-	uint32_t fileSize;
-	uint32_t palette[256]; // 0x00RRGGBB
+	CockpitFsh fsh, hood; // dshNN.qfs; dsh07hd.fsh (Lotus GT1 only)
 	float uploadedGamma;  // gamma the textures were made for, 0 = not uploaded
-	CockpitSprite dash, mirror, wheels[COCKPIT_WHEEL_FRAMES], bits[2];
-	BOOL needles;
+	int32_t uploadedColour;
+	CockpitSprite dash, wheels[COCKPIT_WHEEL_FRAMES], bits[2], hoodParts[2];
+	CockpitSprite digits[COCKPIT_DIGITS], tachBar, gears[COCKPIT_GEARS];
+	BOOL needles, digital;
 	int32_t tach[12][2], speedo[17][2]; // pivot, then points
+	int32_t lcd[6][2];                  // digital dash points (see top)
 
 	// per frame
 	uint32_t triangles, prevTriangles;
 	BOOL shiftDecided, mirrorStarted, hudStarted, drawn;
 	float shift;
-} g_cockpit = { .loadedDash = -1, .failedDash = -1 };
+} g_cockpit = { .loadedDash = -1, .failedDash = -1, .uploadedColour = -2 };
 
 typedef struct
 {
 	BOOL show;
 	int32_t dashIndex, steer, rpm, speed;
+	int32_t gear, rpmLimit, speedFactor, colour;
 	BOOL mirrored;
 } CockpitState;
 
@@ -107,11 +137,50 @@ typedef struct
 static uint32_t cockpitRd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint32_t cockpitRd16(const uint8_t *p) { return p[0] | (p[1] << 8); }
 
+#ifndef NFS_CPP
+// The game's own decompressor (NFS2SE.asm sub_49E8F0, Watcom registers: eax = packed data,
+// edx = output; returns the size). It also knows EA's Huffman format "30 FB", used by
+// dsh02.qfs (F355) and dsh09.qfs (Nazca C2).
+extern void sub_49E8F0(void);
+static uint32_t cockpitGameUnpack(const uint8_t *src, uint8_t *dst)
+{
+	uint32_t a = (uint32_t)(uintptr_t)src;
+	__asm__ volatile("call _sub_49E8F0" : "+a"(a), "+d"(dst) : : "ebx", "ecx", "esi", "edi", "memory", "cc");
+	return a;
+}
+
+// The game's car colour recolouring of a palette (NFS2SE.asm sub_458430, NFS2SEN 0x446A90;
+// Watcom registers: eax unused, edx = colour index, ebx = R,G,B bytes, ecx = count). Entries
+// with R < 0x56, G >= 0x80, B < 0x56 become shades of the colour (table dword_4D62C8).
+extern void sub_458430(void);
+static void cockpitGameRecolour(uint8_t *rgb, uint32_t count, int32_t colour)
+{
+	uint32_t a = 2, d = (uint32_t)colour, b = (uint32_t)(uintptr_t)rgb, c = count;
+	__asm__ volatile("call _sub_458430" : "+a"(a), "+d"(d), "+b"(b), "+c"(c) : : "esi", "edi", "memory", "cc");
+}
+#endif
+
 // RefPack (EA "QFS") decompression; returns a malloc'ed buffer.
 static uint8_t *cockpitUnpack(const uint8_t *s, uint32_t srcSize, uint32_t *outSize)
 {
 	uint32_t size, sp = 5, dp = 0;
 	uint8_t *d;
+#ifndef NFS_CPP
+	if (srcSize >= 5 && s[1] == 0xFB && (s[0] & 0xFE) != 0x10 && (s[0] & 0xF0) == 0x30)
+	{
+		size = ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 8) | s[4];
+		d = (uint8_t *)malloc(size + 16);
+		if (!d)
+			return NULL;
+		if (cockpitGameUnpack(s, d) == 0 || memcmp(d, "SHPI", 4))
+		{
+			free(d);
+			return NULL;
+		}
+		*outSize = size;
+		return d;
+	}
+#endif
 	if (srcSize < 5 || s[0] != 0x10 || s[1] != 0xFB)
 		return NULL;
 	size = ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 8) | s[4];
@@ -162,33 +231,45 @@ static uint8_t *cockpitUnpack(const uint8_t *s, uint32_t srcSize, uint32_t *outS
 }
 
 // Offset of the first block of the named FSH entry, or 0.
-static uint32_t cockpitFindEntry(const char *name)
+static uint32_t cockpitFindEntryIn(const CockpitFsh *fsh, const char *name)
 {
 	uint32_t count, i;
-	if (!g_cockpit.file || g_cockpit.fileSize < 16 || cockpitRd32(g_cockpit.file) != 0x49504853 /* SHPI */)
+	if (!fsh->file || fsh->fileSize < 16 || cockpitRd32(fsh->file) != 0x49504853 /* SHPI */)
 		return 0;
-	count = cockpitRd32(g_cockpit.file + 8);
-	for (i = 0; i < count && 16 + 8 * i + 8 <= g_cockpit.fileSize; ++i)
+	count = cockpitRd32(fsh->file + 8);
+	for (i = 0; i < count && 16 + 8 * i + 8 <= fsh->fileSize; ++i)
 	{
-		const uint8_t *e = g_cockpit.file + 16 + 8 * i;
+		const uint8_t *e = fsh->file + 16 + 8 * i;
 		if (!memcmp(e, name, 4))
 		{
 			uint32_t offset = cockpitRd32(e + 4);
-			return offset < g_cockpit.fileSize ? offset : 0;
+			return offset < fsh->fileSize ? offset : 0;
 		}
 	}
 	return 0;
 }
 
-static BOOL cockpitLoadFile(int32_t dashIndex)
+static uint32_t cockpitFindEntry(const char *name)
 {
-	char name[64];
+	return cockpitFindEntryIn(&g_cockpit.fsh, name);
+}
+
+static void cockpitFreeFsh(CockpitFsh *fsh)
+{
+	free(fsh->file);
+	fsh->file = NULL;
+	fsh->fileSize = 0;
+}
+
+// Reads a .qfs (RefPack / Huffman) or plain .fsh file and its palette (entry 'palName', code 0x2A).
+static BOOL cockpitReadFsh(CockpitFsh *fsh, const char *name, const char *palName)
+{
 	char *path;
 	FILE *f;
 	long packedSize;
 	uint8_t *packed;
 
-	sprintf(name, ".\\gamedata\\dashhud\\pc\\dsh%02d.qfs", dashIndex);
+	cockpitFreeFsh(fsh);
 	path = convertFilePath(name, true);
 	f = fopen(path, "rb");
 	if (!f)
@@ -210,44 +291,119 @@ static BOOL cockpitLoadFile(int32_t dashIndex)
 	}
 	fclose(f);
 
-	free(g_cockpit.file);
-	g_cockpit.fileSize = 0;
-	g_cockpit.file = cockpitUnpack(packed, packedSize, &g_cockpit.fileSize);
-	free(packed);
-	if (!g_cockpit.file || !cockpitFindEntry("dash"))
+	if (packedSize >= 16 && !memcmp(packed, "SHPI", 4))
 	{
-		fprintf(stderr, "Cockpit: dsh%02d.qfs is not a dashboard file\n", dashIndex);
-		return false;
+		fsh->file = packed; // not compressed
+		fsh->fileSize = (uint32_t)packedSize;
+	}
+	else
+	{
+		fsh->file = cockpitUnpack(packed, packedSize, &fsh->fileSize);
+		free(packed);
+		if (!fsh->file)
+			return false;
 	}
 
+	memset(fsh->base, 0, sizeof(fsh->base));
 	{
-		uint32_t pal = cockpitFindEntry("!pal"), i;
-		if (pal && g_cockpit.file[pal] == 0x2A && pal + 16 + 4 * 256 <= g_cockpit.fileSize)
+		uint32_t pal = cockpitFindEntryIn(fsh, palName), i;
+		if (pal && fsh->file[pal] == 0x2A && pal + 16 + 4 * 256 <= fsh->fileSize)
 		{
 			for (i = 0; i < 256; ++i)
 			{
-				const uint8_t *c = g_cockpit.file + pal + 16 + 4 * i;
-				g_cockpit.palette[i] = ((uint32_t)c[2] << 16) | ((uint32_t)c[1] << 8) | c[0];
+				const uint8_t *c = fsh->file + pal + 16 + 4 * i;
+				fsh->base[i] = ((uint32_t)c[2] << 16) | ((uint32_t)c[1] << 8) | c[0];
 			}
 		}
+	}
+	memcpy(fsh->palette, fsh->base, sizeof(fsh->palette));
+	return true;
+}
+
+static BOOL cockpitLoadFile(int32_t dashIndex)
+{
+	char name[64];
+
+	sprintf(name, ".\\gamedata\\dashhud\\pc\\dsh%02d.qfs", dashIndex);
+	if (!cockpitReadFsh(&g_cockpit.fsh, name, "!pal") || !cockpitFindEntry("dash"))
+	{
+		fprintf(stderr, "Cockpit: dsh%02d.qfs is not a dashboard file\n", dashIndex);
+		cockpitFreeFsh(&g_cockpit.fsh);
+		return false;
+	}
+	cockpitFreeFsh(&g_cockpit.hood);
+	if (dashIndex == 7)
+	{
+		sprintf(name, ".\\gamedata\\dashhud\\pc\\dsh%02dhd.fsh", dashIndex);
+		if (!cockpitReadFsh(&g_cockpit.hood, name, "0000"))
+			cockpitFreeFsh(&g_cockpit.hood); // dashboard without the hood
 	}
 	return true;
 }
 
-// Needle geometry: attachment block of type 0x7C after the 'dash' image.
+// Car colour placeholder (see top): the game's own recolouring when the colour is known, else
+// a neutral grey with the same shading.
+static void cockpitApplyColour(CockpitFsh *fsh, int32_t colour)
+{
+	uint32_t i;
+	memcpy(fsh->palette, fsh->base, sizeof(fsh->palette));
+#ifndef NFS_CPP
+	if (colour >= 0)
+	{
+		uint8_t rgb[256 * 3];
+		for (i = 0; i < 256; ++i)
+		{
+			rgb[3 * i + 0] = (uint8_t)(fsh->base[i] >> 16);
+			rgb[3 * i + 1] = (uint8_t)(fsh->base[i] >> 8);
+			rgb[3 * i + 2] = (uint8_t)fsh->base[i];
+		}
+		cockpitGameRecolour(rgb, 256, colour);
+		for (i = 0; i < 256; ++i)
+			fsh->palette[i] = ((uint32_t)rgb[3 * i] << 16) | ((uint32_t)rgb[3 * i + 1] << 8) | rgb[3 * i + 2];
+		return;
+	}
+#endif
+	(void)colour;
+	for (i = 0; i < 256; ++i)
+	{
+		const uint32_t c = fsh->base[i], r = c >> 16, g = (c >> 8) & 0xFF, b = c & 0xFF;
+		if (r < 0x56 && g >= 0x80 && b < 0x56)
+		{
+			const uint32_t grey = g * 28 / 100;
+			fsh->palette[i] = (grey << 16) | (grey << 8) | grey;
+		}
+	}
+}
+
+// Attachment geometry (block of type 0x7C after the 'dash' image): needles, or the points of
+// the digital dashboard (dsh04).
 static void cockpitLoadNeedles(void)
 {
+	const uint8_t *file = g_cockpit.fsh.file;
+	const uint32_t fileSize = g_cockpit.fsh.fileSize;
 	uint32_t block = cockpitFindEntry("dash");
 	int32_t guard, i;
 	g_cockpit.needles = false;
+	g_cockpit.digital = false;
 	for (guard = 0; block && guard < 8; ++guard)
 	{
-		const uint32_t header = cockpitRd32(g_cockpit.file + block), next = header >> 8;
+		const uint32_t header = cockpitRd32(file + block), next = header >> 8;
 		if ((header & 0xFF) == 0x7C)
 		{
-			const uint8_t *d = g_cockpit.file + block + 8;
-			if (cockpitRd32(g_cockpit.file + block + 4) != 29 || block + 8 + 29 * 8 > g_cockpit.fileSize)
-				return; // digital dash (DSH04) or unknown layout
+			const uint8_t *d = file + block + 8;
+			const uint32_t count = cockpitRd32(file + block + 4);
+			if (count == 6 && block + 8 + 6 * 8 <= fileSize)
+			{
+				for (i = 0; i < 6; ++i)
+				{
+					g_cockpit.lcd[i][0] = (int32_t)cockpitRd32(d + 8 * i);
+					g_cockpit.lcd[i][1] = (int32_t)cockpitRd32(d + 8 * i + 4);
+				}
+				g_cockpit.digital = true;
+				return;
+			}
+			if (count != 29 || block + 8 + 29 * 8 > fileSize)
+				return; // unknown layout
 			for (i = 0; i < 12; ++i)
 			{
 				g_cockpit.tach[i][0] = (int32_t)cockpitRd32(d + 8 * i);
@@ -261,7 +417,7 @@ static void cockpitLoadNeedles(void)
 			g_cockpit.needles = true;
 			return;
 		}
-		if (!next || block + next + 8 >= g_cockpit.fileSize)
+		if (!next || block + next + 8 >= fileSize)
 			return;
 		block += next;
 	}
@@ -289,25 +445,25 @@ static void cockpitDeleteSprite(CockpitSprite *sprite)
 }
 
 // Uploads the image of an FSH entry as one RGBA texture of its own size.
-static void cockpitUploadSprite(CockpitSprite *sprite, const char *name, BOOL useHeaderPosition)
+static void cockpitUploadSpriteFrom(const CockpitFsh *fsh, CockpitSprite *sprite, const char *name, BOOL useHeaderPosition)
 {
-	uint32_t entry = cockpitFindEntry(name);
+	uint32_t entry = cockpitFindEntryIn(fsh, name);
 	const uint8_t *pixels;
 	uint32_t *rgba;
 	int32_t w, h, x, y, keyIndex;
 
 	cockpitDeleteSprite(sprite);
-	if (!entry || entry + 16 > g_cockpit.fileSize || g_cockpit.file[entry] != 0x7B)
+	if (!entry || entry + 16 > fsh->fileSize || fsh->file[entry] != 0x7B)
 		return;
-	w = (int32_t)cockpitRd16(g_cockpit.file + entry + 4);
-	h = (int32_t)cockpitRd16(g_cockpit.file + entry + 6);
-	if (w <= 0 || h <= 0 || entry + 16 + (uint32_t)(w * h) > g_cockpit.fileSize)
+	w = (int32_t)cockpitRd16(fsh->file + entry + 4);
+	h = (int32_t)cockpitRd16(fsh->file + entry + 6);
+	if (w <= 0 || h <= 0 || entry + 16 + (uint32_t)(w * h) > fsh->fileSize)
 		return;
-	sprite->x = useHeaderPosition ? (int16_t)cockpitRd16(g_cockpit.file + entry + 12) : 0;
-	sprite->y = useHeaderPosition ? (int16_t)cockpitRd16(g_cockpit.file + entry + 14) : 0;
+	sprite->x = useHeaderPosition ? (int16_t)cockpitRd16(fsh->file + entry + 12) : 0;
+	sprite->y = useHeaderPosition ? (int16_t)cockpitRd16(fsh->file + entry + 14) : 0;
 	sprite->w = w;
 	sprite->h = h;
-	pixels = g_cockpit.file + entry + 16;
+	pixels = fsh->file + entry + 16;
 	// 'mirr': its inside is filled with a key colour where the software renderer draws the
 	// rear view; take the colour at the centre and make it transparent.
 	keyIndex = !strcmp(name, "mirr") ? pixels[(h / 2) * w + w / 2] : -1;
@@ -323,7 +479,7 @@ static void cockpitUploadSprite(CockpitSprite *sprite, const char *name, BOOL us
 			uint32_t texel = 0;
 			if (idx != 0xFF && (int32_t)idx != keyIndex)
 			{
-				const uint32_t c = g_cockpit.palette[idx];
+				const uint32_t c = fsh->palette[idx];
 				texel = 0xFF000000u
 					| ((uint32_t)g_cockpitGammaLut[c & 0xFF] << 16)
 					| ((uint32_t)g_cockpitGammaLut[(c >> 8) & 0xFF] << 8)
@@ -368,19 +524,33 @@ static void cockpitDeleteTextures(void)
 {
 	int32_t i;
 	cockpitDeleteSprite(&g_cockpit.dash);
-	cockpitDeleteSprite(&g_cockpit.mirror);
 	for (i = 0; i < COCKPIT_WHEEL_FRAMES; ++i)
 		cockpitDeleteSprite(&g_cockpit.wheels[i]);
 	cockpitDeleteSprite(&g_cockpit.bits[0]);
 	cockpitDeleteSprite(&g_cockpit.bits[1]);
+	cockpitDeleteSprite(&g_cockpit.hoodParts[0]);
+	cockpitDeleteSprite(&g_cockpit.hoodParts[1]);
+	for (i = 0; i < COCKPIT_DIGITS; ++i)
+		cockpitDeleteSprite(&g_cockpit.digits[i]);
+	cockpitDeleteSprite(&g_cockpit.tachBar);
+	for (i = 0; i < COCKPIT_GEARS; ++i)
+		cockpitDeleteSprite(&g_cockpit.gears[i]);
 	g_cockpit.uploadedGamma = 0.0f;
 }
 
-static BOOL cockpitPrepare(int32_t dashIndex)
+static void cockpitUploadSprite(CockpitSprite *sprite, const char *name, BOOL useHeaderPosition)
 {
+	cockpitUploadSpriteFrom(&g_cockpit.fsh, sprite, name, useHeaderPosition);
+}
+
+static BOOL cockpitPrepare(int32_t dashIndex, int32_t colour)
+{
+	static const char *const digitNames[COCKPIT_DIGITS] = {
+		"dig0", "dig1", "dig2", "dig3", "dig4", "dig5", "dig6", "dig7", "dig8", "dig9", "digN", "digR", "digC"
+	};
 	const float gamma = g_gammaValue > 0.0f ? g_gammaValue : 1.0f;
 	int32_t i;
-	if (g_cockpit.loadedDash == dashIndex && g_cockpit.uploadedGamma == gamma)
+	if (g_cockpit.loadedDash == dashIndex && g_cockpit.uploadedGamma == gamma && g_cockpit.uploadedColour == colour)
 		return true;
 	if (dashIndex == g_cockpit.failedDash)
 		return false;
@@ -396,14 +566,50 @@ static BOOL cockpitPrepare(int32_t dashIndex)
 		g_cockpit.loadedDash = dashIndex;
 	}
 	cockpitBuildGammaLut(gamma);
+	// Only these files are recoloured by the software renderer (green is real green elsewhere,
+	// e.g. the Indigo's LCD).
+	if (dashIndex == 5)
+		cockpitApplyColour(&g_cockpit.fsh, colour);
+	else
+		memcpy(g_cockpit.fsh.palette, g_cockpit.fsh.base, sizeof(g_cockpit.fsh.palette));
+	if (g_cockpit.hood.file)
+		cockpitApplyColour(&g_cockpit.hood, colour);
 	cockpitUploadSprite(&g_cockpit.dash, "dash", false);
-	cockpitUploadSprite(&g_cockpit.mirror, "mirr", true);
 	for (i = 0; i < COCKPIT_WHEEL_FRAMES; ++i)
 		cockpitUploadSprite(&g_cockpit.wheels[i], g_wheelNames[i], true);
 	cockpitUploadSprite(&g_cockpit.bits[0], "bit1", true);
 	cockpitUploadSprite(&g_cockpit.bits[1], "bit2", true);
 	cockpitLoadNeedles();
+	if (g_cockpit.hood.file)
+	{
+		cockpitUploadSpriteFrom(&g_cockpit.hood, &g_cockpit.hoodParts[0], "ext0", true);
+		cockpitUploadSpriteFrom(&g_cockpit.hood, &g_cockpit.hoodParts[1], "ext1", true);
+	}
+	else
+	{
+		cockpitDeleteSprite(&g_cockpit.hoodParts[0]);
+		cockpitDeleteSprite(&g_cockpit.hoodParts[1]);
+	}
+	for (i = 0; i < COCKPIT_DIGITS; ++i)
+	{
+		if (g_cockpit.digital)
+			cockpitUploadSprite(&g_cockpit.digits[i], digitNames[i], false);
+		else
+			cockpitDeleteSprite(&g_cockpit.digits[i]);
+	}
+	if (g_cockpit.digital)
+		cockpitUploadSprite(&g_cockpit.tachBar, "tach", false);
+	else
+		cockpitDeleteSprite(&g_cockpit.tachBar);
+	for (i = 0; i < COCKPIT_GEARS; ++i)
+	{
+		// F355 gear indicator (absent elsewhere: the upload leaves the sprite empty)
+		char gearName[8];
+		sprintf(gearName, "%c   ", "rn123456"[i]);
+		cockpitUploadSprite(&g_cockpit.gears[i], gearName, true);
+	}
 	g_cockpit.uploadedGamma = gamma;
+	g_cockpit.uploadedColour = colour;
 	return true;
 }
 
@@ -422,9 +628,19 @@ static void cockpitReadGame(CockpitState *s)
 	if (*GAME_VAR(dword_512208) == 1)
 		return; // split screen: no dashboard (as in the software renderer)
 
+	// diagnostics: NFS_DASH=N shows dashboard N on any car and in any camera
+	static int32_t forced = -2;
+	if (forced == -2)
+	{
+		const char *e = getenv("NFS_DASH");
+		forced = (e && *e) ? atoi(e) : -1;
+		if (forced >= 12)
+			forced = -1;
+	}
+
 	car = *(uint8_t *const *)GAME_VAR(dword_4D5C74);
-	model = *GAME_VAR(dword_51205C);
-	if (!car || model < 0 || model >= 12 || *GAME_VAR(byte_4D5C7C) != 1)
+	model = forced >= 0 ? forced : *GAME_VAR(dword_51205C);
+	if (!car || model < 0 || model >= 12 || (*GAME_VAR(byte_4D5C7C) != 1 && forced < 0))
 		return;
 	if (GAME_VAR(dword_5128C8)[0] != 0 || *GAME_VAR(dword_540F28) != 0)
 		return; // looking back or pause menu
@@ -436,7 +652,27 @@ static void cockpitReadGame(CockpitState *s)
 	s->steer = *(const int32_t *)(car + CAR_STEER);
 	s->rpm = *(const int32_t *)(car + CAR_RPM);
 	s->speed = *(const int32_t *)(car + CAR_SPEED);
+	s->gear = car[CAR_GEAR];
+	{
+		const uint8_t *specs = *(const uint8_t *const *)(car + CAR_SPECS);
+		s->rpmLimit = specs ? *(const int32_t *)(specs + 0xF0) : 0;
+	}
 	s->mirrored = *GAME_VAR(dword_51222C) != 0;
+	s->colour = -1;
+#ifndef NFS_CPP
+	s->speedFactor = dword_512004;
+	{
+		const int32_t player = dword_51220C;
+		if (player >= 0 && player < 8)
+		{
+			const int32_t colour = *(const int32_t *)((const uint8_t *)&dword_512270 + 0x40 * player + 0xC);
+			if (colour >= 0 && colour < 0x5A)
+				s->colour = colour;
+		}
+	}
+#else
+	s->speedFactor = 0x39999; // km/h
+#endif
 }
 
 // Wheel frame for the steering value (thresholds of the software renderer, NFS2SEN 0x463AC0).
@@ -484,19 +720,82 @@ static void cockpitQuad(const float *xs, const float *ys, const float *ss, const
 	}
 }
 
-static void cockpitDrawSprite(const CockpitSprite *sprite)
+// Sprite image stretched over the rectangle x0,y0 - x1,y1.
+static void cockpitDrawSpriteRect(const CockpitSprite *sprite, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
 	float xs[4], ys[4];
 	static const float ss[4] = {0.0f, 1.0f, 1.0f, 0.0f}, ts[4] = {0.0f, 0.0f, 1.0f, 1.0f};
-	if (!sprite->id)
+	if (!sprite->id || x1 <= x0 || y1 <= y0)
 		return;
-	xs[0] = xs[3] = (float)sprite->x;
-	xs[1] = xs[2] = (float)(sprite->x + sprite->w);
-	ys[0] = ys[1] = (float)sprite->y;
-	ys[2] = ys[3] = (float)(sprite->y + sprite->h);
+	xs[0] = xs[3] = (float)x0;
+	xs[1] = xs[2] = (float)x1;
+	ys[0] = ys[1] = (float)y0;
+	ys[2] = ys[3] = (float)y1;
 	glBindTexture(GL_TEXTURE_2D, sprite->id);
 	cockpitQuad(xs, ys, ss, ts, NULL);
 	drawTriangles();
+}
+
+static void cockpitDrawSprite(const CockpitSprite *sprite)
+{
+	cockpitDrawSpriteRect(sprite, sprite->x, sprite->y, sprite->x + sprite->w, sprite->y + sprite->h);
+}
+
+// Right-aligned string of dashboard characters ('0'..'9', 'N', 'R', 0xB0 degree sign), as
+// NFS2SEN 0x464770: 'right' is the right edge, 'top' the top of every character.
+static void cockpitDrawDigits(const char *text, int32_t right, int32_t top)
+{
+	int32_t i = (int32_t)strlen(text);
+	while (--i >= 0)
+	{
+		const uint8_t ch = (uint8_t)text[i];
+		const CockpitSprite *sprite;
+		if (ch >= '0' && ch <= '9')
+			sprite = &g_cockpit.digits[ch - '0'];
+		else if (ch == 'N')
+			sprite = &g_cockpit.digits[10];
+		else if (ch == 'R')
+			sprite = &g_cockpit.digits[11];
+		else if (ch == 0xB0)
+			sprite = &g_cockpit.digits[12];
+		else
+			continue;
+		right -= sprite->w;
+		cockpitDrawSpriteRect(sprite, right, top, right + sprite->w, top + sprite->h);
+	}
+}
+
+// Digital dashboard (dsh04): rpm bar, then temperature, speed and gear (NFS2SEN 0x4644B0).
+static void cockpitDrawDigital(const CockpitState *s)
+{
+	static const char gears[] = "RN123456";
+	char text[16];
+	const int32_t (*p)[2] = g_cockpit.lcd;
+	const int32_t barWidth = p[1][0] - p[0][0];
+	int32_t fill = 0, speed;
+
+	if (s->rpmLimit > 0 && s->rpm > 0 && s->rpm < 0x100000)
+		fill = s->rpm * barWidth / s->rpmLimit;
+	if (fill > barWidth)
+		fill = barWidth;
+	if (fill > 0)
+		cockpitDrawSpriteRect(&g_cockpit.tachBar, p[0][0], p[0][1], p[0][0] + fill, p[1][1]);
+
+	if (s->gear >= 0 && s->gear < (int32_t)sizeof(gears) - 1)
+	{
+		text[0] = gears[s->gear];
+		text[1] = '\0';
+		cockpitDrawDigits(text, p[4][0], p[4][1]);
+	}
+
+	// 16.16 m/s × 16.16 unit factor -> whole mph or km/h
+	speed = s->speed < 0 ? -s->speed : s->speed;
+	speed = (int32_t)(((int64_t)speed * s->speedFactor) >> 32);
+	sprintf(text, "%d", speed);
+	cockpitDrawDigits(text, p[3][0], p[3][1]);
+
+	sprintf(text, "%d\xB0", 62); // coolant temperature: a constant in the software renderer
+	cockpitDrawDigits(text, p[2][0], p[2][1]);
 }
 
 // Needle from the pivot towards the point interpolated between points[i] and points[i + 1]
@@ -553,7 +852,7 @@ static void cockpitDraw(void)
 	if (!s.show)
 		return;
 	drawTriangles();
-	if (!cockpitPrepare(s.dashIndex))
+	if (!cockpitPrepare(s.dashIndex, s.colour))
 		return;
 	g_cockpit.drawn = true;
 
@@ -570,6 +869,12 @@ static void cockpitDraw(void)
 	glUniform1f(g_uTextureEnabledLoc, 1.0f);
 
 	cockpitDrawSprite(&g_cockpit.dash);
+	cockpitDrawSprite(&g_cockpit.hoodParts[0]);
+	cockpitDrawSprite(&g_cockpit.hoodParts[1]);
+	if (g_cockpit.digital)
+		cockpitDrawDigital(&s);
+	if (s.gear >= 0 && s.gear < COCKPIT_GEARS)
+		cockpitDrawSprite(&g_cockpit.gears[s.gear]);
 	if (g_cockpit.needles)
 	{
 		const uint8_t *colours = g_needleColours[s.dashIndex];
@@ -586,7 +891,6 @@ static void cockpitDraw(void)
 		cockpitDrawSprite(&g_cockpit.bits[1]);
 	}
 	cockpitDrawSprite(&g_cockpit.wheels[cockpitWheelFrame(s.steer, s.mirrored)]);
-	cockpitDrawSprite(&g_cockpit.mirror);
 
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(g_depthMask);
@@ -607,7 +911,13 @@ static void cockpitClipWindow(uint32_t minX, uint32_t minY, uint32_t maxX, uint3
 {
 	const BOOL fullScreen = minX == 0 && minY == 0 && maxX == 640 && maxY == 480;
 	if (!fullScreen && !g_cockpit.hudStarted)
+	{
+		// Rear-view mirror: the dashboard goes under it (the mirror's clear and 3D cover the
+		// dashboard art where they overlap).
+		if (!g_cockpit.mirrorStarted && g_cockpit.triangles > COCKPIT_RACE_TRIANGLES)
+			cockpitDraw();
 		g_cockpit.mirrorStarted = true;
+	}
 	if (fullScreen && g_cockpit.triangles > COCKPIT_RACE_TRIANGLES)
 	{
 		cockpitDraw();
