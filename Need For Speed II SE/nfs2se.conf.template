@@ -30,6 +30,9 @@
 #	2 - Same as "1", but OpenGL2/GLES2 renderer won't use linear image upscaling
 #WindowSize:
 #	Window or rendering size (see "FixedRenderingSize", default: 640x480)
+#FullScreenSize (tamanho da tela cheia):
+#	LxA em que o jogo e desenhado em tela cheia, ampliado/reduzido para o monitor (ex.: 1920x1080).
+#	Vazio ou 0 = resolucao do monitor (padrao). Nao vale com FixedRenderingSize 1/2 nem na janela.
 #KeepAspectRatio:
 #	0 - Fills the entire window
 #	1 - Keeps the original 4:3 aspect ratio (default)
@@ -100,6 +103,7 @@ VSync=1
 MSAA=0
 FixedRenderingSize=0
 WindowSize=640x480
+FullScreenSize=
 KeepAspectRatio=1
 AspectRatio=4:3
 LinearTextureFiltering=1

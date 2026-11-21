@@ -436,15 +436,19 @@ static void destroyFrameBuffer()
 }
 static void createFrameBuffer()
 {
-	int32_t shorterEdge = fixedFramebufferSize ? SDL_min(initialWinWidth, initialWinHeight) : SDL_min(winWidth, winHeight);
+	// FullScreenSize (Wrapper.c): in full screen the picture is rendered at that size and scaled to the monitor
+	extern int32_t fullScreenWidth, fullScreenHeight;
+	const BOOL fullScreenFixed = !fixedFramebufferSize && fullScreenWidth > 0 && (SDL_GetWindowFlags(sdlWin) & SDL_WINDOW_FULLSCREEN);
+	const BOOL fixedSize = fixedFramebufferSize || fullScreenFixed;
+	int32_t ww = fixedFramebufferSize ? initialWinWidth : fullScreenFixed ? fullScreenWidth : winWidth;
+	int32_t wh = fixedFramebufferSize ? initialWinHeight : fullScreenFixed ? fullScreenHeight : winHeight;
+	int32_t shorterEdge = SDL_min(ww, wh);
 	int32_t w = shorterEdge * 4 / 3;
 	int32_t h = shorterEdge;
 	if (aspectRatio > 0.0f)
 	{
 		// AspectRatio: the 640x480 game frame is rendered at the displayed aspect (Hor+, see Wrapper.c),
 		// so the framebuffer is as large as the visible picture inside the window.
-		int32_t ww = fixedFramebufferSize ? initialWinWidth : winWidth;
-		int32_t wh = fixedFramebufferSize ? initialWinHeight : winHeight;
 		h = SDL_min(wh, (int32_t)(ww / aspectRatio + 0.5f));
 		w = (int32_t)(h * aspectRatio + 0.5f);
 	}
@@ -459,7 +463,7 @@ static void createFrameBuffer()
 	glGenTextures(1, &g_framebufferTexture);
 	glBindTexture(GL_TEXTURE_2D, g_framebufferTexture);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (!fixedFramebufferSize || !framebufferLinearFiltering) ? GL_NEAREST : GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (!fixedSize || !framebufferLinearFiltering) ? GL_NEAREST : GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

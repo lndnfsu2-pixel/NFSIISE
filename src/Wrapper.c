@@ -252,6 +252,8 @@ static BOOL startInFullScreen = true;
 
 int32_t joystickAxes[2][12] = {{0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0}, {0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0}};
 int32_t initialWinWidth = 640, initialWinHeight = 480, winWidth, winHeight, vSync = 1;
+// FullScreenSize=WxH: in full screen the game is rendered at this size (fitted to the aspect) and scaled to the monitor; 0 = monitor size
+int32_t fullScreenWidth = 0, fullScreenHeight = 0;
 BOOL joystickApplyDeadzone = false, joystickDisableAxesInMenu = false;
 int32_t joystickEscButton[2] = {-1, -1}, joystickResetButton[2] = {-1, -1}, joystickDPadButtons[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 BOOL linearSoundInterpolation = false, keepAspectRatio = true, linearFiltering = true;
@@ -501,6 +503,11 @@ void WrapperInit(void)
 						framebufferLinearFiltering = false;
 #endif
 				}
+			}
+			else if (!strncasecmp("FullScreenSize=", line, 15))
+			{
+				if (sscanf(line + 15, "%dx%d", &fullScreenWidth, &fullScreenHeight) != 2 || fullScreenWidth < 320 || fullScreenHeight < 240)
+					fullScreenWidth = fullScreenHeight = 0;
 			}
 			else if (!strncasecmp("WindowSize=", line, 11))
 				sscanf(line + 11, "%dx%d", &initialWinWidth, &initialWinHeight);
