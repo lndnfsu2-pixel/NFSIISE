@@ -40,6 +40,8 @@ static PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
 static PFNGLFRAMEBUFFERRENDERBUFFERPROC glFramebufferRenderbuffer;
 static PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus;
 static PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
+static PFNGLGENERATEMIPMAPPROC glGenerateMipmapP; // optional (Anisotropy / trilinear)
+static PFNGLUNIFORM2FPROC glUniform2fP;           // optional (Sharpen)
 static PFNGLDELETEFRAMEBUFFERSPROC glDeleteFramebuffers;
 #endif
 
@@ -180,10 +182,33 @@ const char g_fShaderDispSrc[] =
 
 	"uniform sampler2D uTextureSampler;"
 	"uniform float uGamma;"
+	"uniform float uSharpen;" // Sharpen (nfs2se.conf): 0 off, 0..1 = CAS sharpness
+	"uniform vec2 uTexel;"    // 1 / framebuffer size
 
 	"void main()"
 	"{"
 		"vec4 texture = texture2D(uTextureSampler, vTexCoord);"
+		// Contrast Adaptive Sharpening (AMD FidelityFX CAS, MIT): the 3x3 neighbourhood decides how much
+		// the 4 direct neighbours are subtracted, so low-contrast detail is sharpened and edges do not ring.
+		"if (uSharpen > 0.0)"
+		"{"
+			"vec3 a = texture2D(uTextureSampler, vTexCoord + vec2(-uTexel.x, -uTexel.y)).rgb;"
+			"vec3 b = texture2D(uTextureSampler, vTexCoord + vec2(0.0, -uTexel.y)).rgb;"
+			"vec3 c = texture2D(uTextureSampler, vTexCoord + vec2(uTexel.x, -uTexel.y)).rgb;"
+			"vec3 d = texture2D(uTextureSampler, vTexCoord + vec2(-uTexel.x, 0.0)).rgb;"
+			"vec3 e = texture.rgb;"
+			"vec3 f = texture2D(uTextureSampler, vTexCoord + vec2(uTexel.x, 0.0)).rgb;"
+			"vec3 g = texture2D(uTextureSampler, vTexCoord + vec2(-uTexel.x, uTexel.y)).rgb;"
+			"vec3 h = texture2D(uTextureSampler, vTexCoord + vec2(0.0, uTexel.y)).rgb;"
+			"vec3 i = texture2D(uTextureSampler, vTexCoord + vec2(uTexel.x, uTexel.y)).rgb;"
+			"vec3 mn = min(min(min(d, e), min(f, b)), h);"
+			"mn += min(mn, min(min(a, c), min(g, i)));"
+			"vec3 mx = max(max(max(d, e), max(f, b)), h);"
+			"mx += max(mx, max(max(a, c), max(g, i)));"
+			"vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1.0 / 1024.0)), 0.0, 1.0));"
+			"vec3 w = amp * (-1.0 / mix(8.0, 5.0, uSharpen));"
+			"texture.rgb = clamp(((b + d + f + h) * w + e) / (1.0 + 4.0 * w), 0.0, 1.0);"
+		"}"
 		"texture.rgb = pow(texture.rgb, vec3(1.0 / uGamma));"
 		"gl_FragColor = texture;"
 	"}"
@@ -264,7 +289,7 @@ static GLint g_aPositionLoc, g_aTexCoordLoc, g_aColorLoc, g_aFogLoc, g_uMatrixLo
 
 /* GLSL display */
 static GLuint g_vShaderDisp, g_fShaderDisp, g_shaderProgramDisp;
-static GLint g_aPositionLocDisp, g_aTexCoordLocDisp, g_uGammaLocDisp;
+static GLint g_aPositionLocDisp, g_aTexCoordLocDisp, g_uGammaLocDisp, g_uSharpenLocDisp, g_uTexelLocDisp;
 
 /* Framebuffer */
 static uint32_t g_framebuffer;
@@ -405,6 +430,8 @@ static inline BOOL loadShaders()
 		g_aTexCoordLocDisp = glGetAttribLocation(g_shaderProgramDisp, "aTexCoord");
 
 		g_uGammaLocDisp = glGetUniformLocation(g_shaderProgramDisp, "uGamma");
+		g_uSharpenLocDisp = glGetUniformLocation(g_shaderProgramDisp, "uSharpen");
+		g_uTexelLocDisp = glGetUniformLocation(g_shaderProgramDisp, "uTexel");
 
 		glUseProgram(g_shaderProgramDisp);
 		glUniform1i(glGetUniformLocation(g_shaderProgramDisp, "uTextureSampler"), 0);
@@ -581,6 +608,8 @@ static void createContext()
 	glCheckFramebufferStatus = SDL_GL_GetProcAddress("glCheckFramebufferStatus");
 	glDeleteFramebuffers = SDL_GL_GetProcAddress("glDeleteFramebuffers");
 	glDeleteRenderbuffers = SDL_GL_GetProcAddress("glDeleteRenderbuffers");
+	glGenerateMipmapP = SDL_GL_GetProcAddress("glGenerateMipmap");
+	glUniform2fP = SDL_GL_GetProcAddress("glUniform2f");
 
 	BOOL ok = true;
 	ok &= !!glGetShaderiv;
@@ -671,13 +700,106 @@ static void destroyContext()
 	g_trianglesCount = 0;
 }
 
+#include "Xbr.c"
+
+// Anisotropy (nfs2se.conf): 0 = original (bilinear, no mipmaps), 1 = trilinear mipmaps, 2..16 = anisotropic.
+// TextureUpscale: 1 = original texels, 2 / 4 = xBR (Xbr.c) when the texture is uploaded.
+extern int32_t textureAnisotropy, textureUpscale;
+
+static inline BOOL useMipmaps()
+{
+	return textureAnisotropy > 0 && glGenerateMipmapP;
+}
+
 static void setTextureFiltering()
 {
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, useMipmaps() ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linearFiltering ? GL_LINEAR : GL_NEAREST);
+#ifndef GLES2
+	if (useMipmaps() && textureAnisotropy >= 2)
+	{
+		static GLfloat maxAniso = -1.0f;
+		if (maxAniso < 0.0f)
+		{
+			maxAniso = 0.0f;
+			if (SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic") || SDL_GL_ExtensionSupported("GL_ARB_texture_filter_anisotropic"))
+				glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &maxAniso);
+		}
+		if (maxAniso >= 2.0f)
+			glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, SDL_min((GLfloat)textureAnisotropy, maxAniso));
+	}
+#endif
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+// Uploads level 0 of the bound texture (size x size, Glide format already in GL bit order, or RGBA8
+// for 'rgba8') with the optional xBR upscale, then builds the mipmaps.
+static uint32_t *g_texRgba;
+static size_t g_texRgbaSize;
+static void texImage(GrTextureFormat_t fmt, uint32_t size, const void *data, BOOL rgba8)
+{
+	const BOOL scale = textureUpscale >= 2;
+	if (!scale && !useMipmaps())
+	{
+		if (rgba8)
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+		else if (fmt == GR_TEXFMT_RGB_565)
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, size, size, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, data);
+		else if (fmt == GR_TEXFMT_ARGB_1555)
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, data);
+		else if (fmt == GR_TEXFMT_ARGB_4444)
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, data);
+		return;
+	}
+	// RGBA8 copy (memory bytes R, G, B, A): mipmaps and xBR need real colours for the transparent texels
+	uint32_t *px = (uint32_t *)xbrGrow((void **)&g_texRgba, &g_texRgbaSize, (size_t)size * size * 4);
+	if (!px)
+		return;
+	const uint32_t n = size * size;
+	if (rgba8)
+		memcpy(px, data, n * 4);
+	else
+	{
+		const uint16_t *s = (const uint16_t *)data;
+		for (uint32_t i = 0; i < n; ++i)
+		{
+			const uint32_t v = s[i];
+			uint32_t r, g, b, a;
+			if (fmt == GR_TEXFMT_RGB_565)
+			{
+				r = (v >> 11) & 31; g = (v >> 5) & 63; b = v & 31;
+				r = (r * 255 + 15) / 31; g = (g * 255 + 31) / 63; b = (b * 255 + 15) / 31; a = 255;
+			}
+			else if (fmt == GR_TEXFMT_ARGB_1555)
+			{
+				r = (((v >> 11) & 31) * 255 + 15) / 31; g = (((v >> 6) & 31) * 255 + 15) / 31; b = (((v >> 1) & 31) * 255 + 15) / 31;
+				a = (v & 1) ? 255 : 0;
+			}
+			else
+			{
+				r = ((v >> 12) & 15) * 17; g = ((v >> 8) & 15) * 17; b = ((v >> 4) & 15) * 17; a = (v & 15) * 17;
+			}
+			px[i] = r | (g << 8) | (b << 16) | (a << 24);
+		}
+	}
+	uint32_t outSize = size;
+	const uint32_t *out = px;
+	if (scale)
+	{
+		const uint32_t *scaled = xbrScale(px, (int)size, textureUpscale >= 4 ? 4 : 2);
+		if (scaled)
+		{
+			out = scaled;
+			outSize = size * (textureUpscale >= 4 ? 4 : 2);
+		}
+	}
+	else
+		xbrBleed(px, (int)size, (int)size);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, outSize, outSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
+	if (useMipmaps())
+		glGenerateMipmapP(GL_TEXTURE_2D);
 }
 
 static void uploadTexture(TextureInfo *ti)
@@ -699,13 +821,9 @@ static void uploadTexture(TextureInfo *ti)
 			ti->palette = NULL;
 			break;
 		case GR_TEXFMT_RGB_565:
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, ti->size, ti->size, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, ti->data);
-			break;
 		case GR_TEXFMT_ARGB_1555:
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ti->size, ti->size, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, ti->data);
-			break;
 		case GR_TEXFMT_ARGB_4444:
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ti->size, ti->size, 0, GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, ti->data);
+			texImage(ti->fmt, ti->size, ti->data, false);
 			break;
 	}
 }
@@ -906,6 +1024,13 @@ REALIGN STDCALL void grBufferSwap(int swap_interval)
 	glViewport(xOffset, winHeight - scaledMaxY - yOffset, scaledMaxX, scaledMaxY);
 	glScissor (xOffset, winHeight - scaledMaxY - yOffset, scaledMaxX, scaledMaxY);
 
+	{
+		// Sharpen (CAS) on the final picture, in framebuffer texels
+		extern int32_t sharpenPercent;
+		glUniform1f(g_uSharpenLocDisp, glUniform2fP ? sharpenPercent / 100.0f : 0.0f);
+		if (glUniform2fP && g_framebufferWidth > 0 && g_framebufferHeight > 0)
+			glUniform2fP(g_uTexelLocDisp, 1.0f / g_framebufferWidth, 1.0f / g_framebufferHeight);
+	}
 	glBindTexture(GL_TEXTURE_2D, g_framebufferTexture);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glBindTexture(GL_TEXTURE_2D, 0);
@@ -1240,7 +1365,7 @@ REALIGN STDCALL void grTexSource(GrChipID_t tmu, uint32_t startAddress, uint32_t
 			g_tmpTexture[i] = ((value >> 16) & 0x000000FF) | ((value << 16) & 0x00FF0000) | (value & 0xFF00FF00);
 		}
 		bgConverted(startAddress, g_tmpTexture, size); // marks brake lamp texels (alpha 254)
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_tmpTexture);
+		texImage(GR_TEXFMT_P_8, size, g_tmpTexture, true);
 		ti->palette = g_palette;
 	}
 	bgTexSource(startAddress, ti->id);

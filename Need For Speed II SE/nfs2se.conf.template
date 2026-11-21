@@ -44,6 +44,15 @@
 #LinearTextureFiltering:
 #	0 - Nearest texture filtering
 #	1 - Linear texture filtering (default)
+#Anisotropy (filtro das texturas ao longe):
+#	0 - Original: sem mipmaps (padrao)
+#	1 - Trilinear (mipmaps)
+#	2, 4, 8, 16 - Anisotropico (mipmaps + AF; 16 = melhor qualidade)
+#TextureUpscale (ampliar texturas ao carregar):
+#	1 - Original (padrao)
+#	2, 4 - xBR 2x / 4x (bordas dentro das texturas definidas; mais memoria de video)
+#Sharpen (nitidez na imagem final, AMD FidelityFX CAS):
+#	0 - Desligado (padrao); 1..100 - intensidade
 #Cockpit (painel da câmera interna):
 #	0 - Desligado: câmera de para-choque original do 3dfx, sem painel
 #	1 - Painel com volante, ponteiros e retrovisor na câmera de para-choque (padrão)
@@ -107,6 +116,9 @@ FullScreenSize=
 KeepAspectRatio=1
 AspectRatio=4:3
 LinearTextureFiltering=1
+Anisotropy=0
+TextureUpscale=1
+Sharpen=0
 Cockpit=1
 CockpitHorizonShift=76
 BrakeGlow=2

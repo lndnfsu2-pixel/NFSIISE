@@ -254,6 +254,9 @@ int32_t joystickAxes[2][12] = {{0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0}, {0, 1, 2, 3
 int32_t initialWinWidth = 640, initialWinHeight = 480, winWidth, winHeight, vSync = 1;
 // FullScreenSize=WxH: in full screen the game is rendered at this size (fitted to the aspect) and scaled to the monitor; 0 = monitor size
 int32_t fullScreenWidth = 0, fullScreenHeight = 0;
+// Anisotropy=0 (original, no mipmaps) | 1 (trilinear) | 2..16 (anisotropic); TextureUpscale=1|2|4 (xBR);
+// Sharpen=0..100 (CAS on the final picture). Glide2x/OpenGL2.c, Glide2x/Xbr.c
+int32_t textureAnisotropy = 0, textureUpscale = 1, sharpenPercent = 0;
 BOOL joystickApplyDeadzone = false, joystickDisableAxesInMenu = false;
 int32_t joystickEscButton[2] = {-1, -1}, joystickResetButton[2] = {-1, -1}, joystickDPadButtons[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
 BOOL linearSoundInterpolation = false, keepAspectRatio = true, linearFiltering = true;
@@ -526,6 +529,20 @@ void WrapperInit(void)
 			}
 			else if (!strncasecmp("LinearTextureFiltering=", line, 23))
 				sscanf(line + 23, "%d", &linearFiltering);
+			else if (!strncasecmp("Anisotropy=", line, 11))
+			{
+				textureAnisotropy = atoi(line + 11);
+				if (textureAnisotropy < 0 || textureAnisotropy > 16)
+					textureAnisotropy = 0;
+			}
+			else if (!strncasecmp("TextureUpscale=", line, 15))
+			{
+				textureUpscale = atoi(line + 15);
+				if (textureUpscale != 2 && textureUpscale != 4)
+					textureUpscale = 1;
+			}
+			else if (!strncasecmp("Sharpen=", line, 8))
+				sharpenPercent = SDL_clamp(atoi(line + 8), 0, 100);
 			else if (!strncasecmp("BrakeGlow=", line, 10))
 			{
 				brakeGlow = atoi(line + 10);
