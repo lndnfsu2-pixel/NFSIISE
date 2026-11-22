@@ -504,11 +504,19 @@ static void bgCreateHaloTexture(void)
 		for (x = 0; x < S; ++x)
 		{
 			const float dx = (x + 0.5f) / S * 2.0f - 1.0f, dy = (y + 0.5f) / S * 2.0f - 1.0f;
-			float r = sqrtf(dx * dx + dy * dy), a = 1.0f - r;
-			if (a < 0.0f)
-				a = 0.0f;
-			a = a * a; // bright core, soft fall-off
-			px[y * S + x] = 0x00FFFFFFu | ((uint32_t)(a * 255.0f + 0.5f) << 24); // RGBA bytes: FF FF FF a
+			const float r2 = dx * dx + dy * dy, edge = expf(-5.0f);
+			float a, w, gb;
+			uint32_t c;
+			// gaussian fade that reaches exactly 0 at the edge, times a smooth window: no visible rim
+			a = (expf(-5.0f * r2) - edge) / (1.0f - edge);
+			w = 1.0f - r2;
+			if (a < 0.0f || w < 0.0f)
+				a = w = 0.0f;
+			a *= w * w;
+			// colour gradient: the core keeps the vertex colour, the edge goes deeper red
+			gb = 110.0f + 145.0f * a;
+			c = (uint32_t)(gb + 0.5f);
+			px[y * S + x] = 0xFFu | (c << 8) | (c << 16) | ((uint32_t)(a * 255.0f + 0.5f) << 24); // RGBA bytes: FF gb gb a
 		}
 	glGenTextures(1, &g_bgHaloTex);
 	glBindTexture(GL_TEXTURE_2D, g_bgHaloTex);
@@ -540,7 +548,7 @@ static void bgHaloVertex(uint32_t tri, uint32_t v, float x, float y, float u, fl
 	g_textureCoord[tri].vertex[v].q = 1.0f;
 	g_vertices[tri].vertex[v].x = x;
 	g_vertices[tri].vertex[v].y = y;
-	g_vertices[tri].vertex[v].z = h->oow * 1.08f; // nearer than the lamp, so the car body around it does not cut it
+	g_vertices[tri].vertex[v].z = h->oow * 1.18f; // nearer than the lamp, so the car body / road around it does not cut it in a straight line
 }
 
 // Draws the collected halos (additive, depth tested, no depth write) and restores the state.
@@ -631,7 +639,7 @@ static void bgTriangle(const GrVertex *const *v, float shiftY)
 		h = &g_bgHalos[g_bgHaloCount++];
 		h->x = b0 * x[0] + b1 * x[1] + b2 * x[2];
 		h->y = b0 * y[0] + b1 * y[1] + b2 * y[2];
-		h->r = g_bgCurLamps->r[k] * scale * 3.2f + 2.0f;
+		h->r = g_bgCurLamps->r[k] * scale * 2.5f + 1.5f;
 		oow = b0 * v[0]->oow + b1 * v[1]->oow + b2 * v[2]->oow;
 		h->oow = oow;
 		h->fog = 255 - g_fogTable[(uint16_t)(1.0f / oow)];
