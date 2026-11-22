@@ -13,6 +13,7 @@ extern uint8_t byte_4D1FE8, byte_4D1FE9;
 extern uint32_t dword_4D209C, dword_4E5914;
 extern uint32_t dword_4E5508, dword_4E5514, dword_4E550C, dword_4E5500, dword_4E5504, dword_4E54F8, dword_4E54FC;
 extern uint8_t byte_4D5404;
+extern uint8_t nfs2TrafficTest, loc_4062F5;   // TRAFFIC= patch points in sub_405DD4 (race builder)
 
 void cheatsFrameNfs2se(void)
 {
@@ -38,6 +39,8 @@ void cheatsFrameNfs2se(void)
 		a.flags[CHEAT_FLAG_KCJONES] = &dword_4E5504;
 		a.flags[CHEAT_FLAG_RUSHHOUR] = &dword_4E54F8;
 		a.flags[CHEAT_FLAG_ROADRAGE] = &dword_4E54FC;
+		a.trafficTest = (uintptr_t)&nfs2TrafficTest;
+		a.trafficLoop = (uintptr_t)&loc_4062F5;
 	}
 	cheatsFrame(&a, NULL);
 }
