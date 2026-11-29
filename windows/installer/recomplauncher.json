@@ -1,0 +1,51 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "NFS2SE Setup (Need for Speed II SE)",
+  "repo": "lndnfsu2-pixel/NFSIISE",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Need for Speed II: Special Edition PC CD: its disc image (.iso), or a folder with the CD's files (NFS2SEA.EXE, FEDATA, GAMEDATA).",
+      "formats": [
+        { "type": "file", "extensions": ["iso"] },
+        { "type": "folder" }
+      ],
+      "check": { "iso9660": "NFS2SEA.EXE", "file": "NFS2SEA.EXE" }
+    }
+  ],
+  "prepare": {
+    "program": ["NFS2SE Setup.exe"],
+    "args": ["/prepare", "/source", "{input:game}", "/dest", "{install}", "/data", "{data}"],
+    "label": "Game files from your CD, the four versions and the launcher",
+    "done": ["{install}/NFS2SE Launcher.exe", "{install}/NFS2SEA.EXE", "{install}/nfs2se.exe"],
+    "options": [
+      {
+        "id": "zaps",
+        "label": "Download zaps166's NFSIISE and NFSIISEN releases from GitHub",
+        "note": "Needed: the setup takes the game's music/text files and the software version from them.",
+        "args": ["/download-zaps"],
+        "required": true
+      },
+      {
+        "id": "ptbr",
+        "label": "Brazilian Portuguese translation (in the Swedish language slot)",
+        "args": ["/ptbr"],
+        "default": false
+      }
+    ]
+  },
+  "start": {
+    "program": ["NFS2SE Launcher.exe"]
+  },
+  "saves": [
+    "{install}/FEDATA/PC/CONFIG",
+    "{install}/FEDATA/PC/SAVE",
+    "{config}/.nfs2se/config",
+    "{config}/.nfs2se/save",
+    "{config}/.nfs2se/stats"
+  ],
+  "system": {
+    "windows": { "version": "10" }
+  }
+}

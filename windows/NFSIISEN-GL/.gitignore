@@ -1,0 +1,9 @@
+build/
+shots/
+tools/*.exe
+*.log
+
+
+tools/*.png
+tools/vpad/vpad.exe
+tools/vpad/cmd.txt

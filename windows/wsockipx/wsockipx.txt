@@ -1,0 +1,13 @@
+# wsockipx: rede IPX do NFS2SEA.EXE, NFS2SEN.EXE e NFS2SEN-GL.EXE emulada sobre UDP (WSOCK32.dll nesta pasta).
+# Por padrao usa Port1/Port2/Bcast do %AppData%\.nfs2se\nfs2se.conf (o mesmo do nfs2se.exe).
+# Tire o '#' de uma linha para ativar a chave.
+#
+# Port1=1030            porta UDP principal (igual em todos os PCs)
+# Port2=1029            segunda porta UDP (anfitriao)
+# Bcast=255.255.255.255 endereco de broadcast para achar partidas (ex.: 192.168.0.255)
+# TranslateGuid=1       (so NFS2SEA) 1 = troca o GUID do NFS2SEA pelo do nfs2se.exe/NFS2SEN nos pacotes,
+#                       para os dois verem as partidas um do outro (padrao); 0 = desliga
+# BindAddr=127.0.0.2    so para teste com dois jogos no mesmo PC (com Bcast=127.0.0.1 aqui
+#                       e Bcast=127.0.0.2 no nfs2se.conf); deixe comentado em rede de verdade
+# Enable=1              0 = desliga a emulacao (passa tudo direto para o wsock32 do Windows)
+Log=0

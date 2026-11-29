@@ -49,6 +49,10 @@ Already installed? Run `NFS2SE Update.exe` from the same zip: it updates the gam
 
 **Ready files, no installer:** `NFS2SE-v1.2-ready-files.zip` has only this project's files, to paste into a game folder put together by hand from your CD and zaps166's two zips (see its `LEIA-ME - README.txt`).
 
+## Source code
+- [`windows/`](windows/): launcher, installer/updater, `DDNGL.dll` + `NFS2SEN-GL.EXE`, `ddnfs.dll`, glidedash (`Glide2x.dll`) and wsockipx (`WSOCK32.dll`), with build notes.
+- [`cockpit` branch](https://github.com/lndnfsu2-pixel/NFSIISE/tree/cockpit): `nfs2se.exe` with the cockpit view and the other options (its `src/Asm` submodule is [lndnfsu2-pixel/NFSIISE-ASM](https://github.com/lndnfsu2-pixel/NFSIISE-ASM/tree/cockpit)).
+
 ## The four versions
 | Launcher button | Executable | Notes |
 |---|---|---|
