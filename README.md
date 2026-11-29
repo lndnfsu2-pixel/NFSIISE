@@ -6,9 +6,9 @@ MADE WITH AI - Claude - Just for Fun
 
 **This fork** of [zaps166/NFSIISE](https://github.com/zaps166/NFSIISE) hosts **NFS2SE Setup**, an installer for Need for Speed II: Special Edition with four versions of the game, a launcher with menus for every option, cockpit view with GPU 3D and an optional Brazilian Portuguese translation.
 
-**➡ Download: [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest)** (`NFS2SE Setup.exe`)
+**➡ Download: [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest)** (`NFS2SE-v1.2-Windows-x86.zip`: extract it and run `NFS2SE Setup.exe`)
 
-> 🇧🇷 **Português:** instalador do Need for Speed II SE para Windows 10/11 com 4 versões do jogo, um launcher com menus para todas as opções, visão de cockpit com 3D pela placa de vídeo e tradução opcional para português do Brasil. **Nenhum arquivo do jogo vem incluído**: você precisa do seu CD original (ou de uma imagem .iso dele). Baixe o `NFS2SE Setup.exe` em [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest).
+> 🇧🇷 **Português:** instalador do Need for Speed II SE para Windows 10/11 com 4 versões do jogo, um launcher com menus para todas as opções, visão de cockpit com 3D pela placa de vídeo e tradução opcional para português do Brasil. **Nenhum arquivo do jogo vem incluído**: você precisa do seu CD original (ou de uma imagem .iso dele). Baixe o `NFS2SE-v1.2-Windows-x86.zip` em [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest), extraia e rode o `NFS2SE Setup.exe`.
 
 **No game files are included.** You need your own original CD (or an .iso image of it).
 
@@ -28,7 +28,7 @@ MADE WITH AI - Claude - Just for Fun
 | ![Main menu in Portuguese](docs/images/ptbr-main-menu.png) | ![Game setup in Portuguese](docs/images/ptbr-game-setup.png) | ![Race results in Portuguese](docs/images/ptbr-race-results.png) |
 
 ## What you need
-1. **Your own original Need for Speed II: Special Edition CD**: the CD drive, an `.iso` image (the installer mounts it by itself) or a folder with the CD files.
+1. **Your own original Need for Speed II: Special Edition CD**: the CD drive, an `.iso` image (the installer reads it by itself) or a folder with the CD files.
 2. **zaps166's two release zips.** The installer links to them and has a button that downloads both:
    - NFSIISE: `nfs2se-win32-v1.4.0.zip` — https://github.com/zaps166/NFSIISE/releases/tag/v1.4.0
    - NFSIISEN: `Need.For.Speed.II.SE.zip` — https://github.com/zaps166/NFSIISEN/releases/tag/rel-03
@@ -38,12 +38,16 @@ MADE WITH AI - Claude - Just for Fun
 **With [RecompLauncher](https://recomplauncher.com):** install the release, pick your CD image (.iso) or CD folder on the setup screen, keep the "Download zaps166's releases" tick on, and press Set Up, then Play (it opens NFS2SE Launcher).
 
 **By hand:**
-1. Download **`NFS2SE Setup.exe`** from [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest).
-2. Run it, then point it to your CD/ISO and to the two zips (if the zips are next to the installer or in Downloads, it finds them automatically).
+1. Download **`NFS2SE-v1.2-Windows-x86.zip`** from [Releases](https://github.com/lndnfsu2-pixel/NFSIISE/releases/latest) and extract the whole zip.
+2. Run `NFS2SE Setup.exe`, then point it to your CD/ISO and to the two zips (if the zips are next to the installer or in Downloads, it finds them automatically).
 3. Pick the install folder, and choose Brazilian Portuguese if you want it.
 4. Start the game with **NFS2SE Launcher** (desktop / Start menu shortcut).
 
 The installer copies the game data from your CD, builds the patched executables from your own original files (it only stores the changed bytes) and checks every file with MD5 at the end. It also creates `Desinstalar.cmd` (uninstall) and an entry in Windows "Installed apps".
+
+Already installed? Run `NFS2SE Update.exe` from the same zip: it updates the game without the CD or the zips and keeps saves, settings and language.
+
+**Ready files, no installer:** `NFS2SE-v1.2-ready-files.zip` has only this project's files, to paste into a game folder put together by hand from your CD and zaps166's two zips (see its `LEIA-ME - README.txt`).
 
 ## The four versions
 | Launcher button | Executable | Notes |
@@ -66,7 +70,7 @@ The installer copies the game data from your CD, builds the patched executables 
 - Brightness key in the software versions (F10 / Shift+F10).
 - Cheats file (`cheats.txt`) read by all four versions.
 - Optional **Brazilian Portuguese** translation (menus, in-race texts, pause menu, results screen and HUD). It takes the Swedish language slot; choosing "Svenska" in the launcher restores the original Swedish.
-- Optional Windows compatibility shims (`NFS2SEN.SDB` / `NFS2SEA.SDB`, needs administrator).
+- Optional Windows compatibility shims for the original exes (`NFS2SEN.SDB` / `NFS2SEA.SDB`, in `tools\shims-sdb`; see its `LEIA-ME.txt`).
 
 ## Function keys in-game
 
